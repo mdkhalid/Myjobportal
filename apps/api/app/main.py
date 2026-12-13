@@ -9,7 +9,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.core.errors import ApiError, api_error_handler
 from app.core.logging import configure_logging, get_logger
+from app.modules.applications.router import router as applications_router
 from app.modules.auth.router import router as auth_router
+from app.modules.generation.router import router as generation_router
 from app.modules.ingestion.router import router as ingestion_router
 from app.modules.jobs.router import router as jobs_router
 from app.modules.matching.router import router as matching_router
@@ -73,6 +75,8 @@ def create_app() -> FastAPI:
     app.include_router(matching_router, prefix="/api/v1")
     app.include_router(notifications_router, prefix="/api/v1")
     app.include_router(tasks_router, prefix="/api/v1")
+    app.include_router(generation_router, prefix="/api/v1")
+    app.include_router(applications_router, prefix="/api/v1")
     return app
 
 

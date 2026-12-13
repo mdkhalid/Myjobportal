@@ -1,0 +1,257 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.core.errors import ApiError
+from app.db.models import (
+    Application,
+    ApplicationEvent,
+    AppMethod,
+    AppStatus,
+    Generation,
+    Job,
+    Match,
+    MatchStatus,
+    Resume,
+    User,
+)
+from app.modules.applications.schemas import ApplicationOut
+from app.modules.jobs.service import _card
+
+ALLOWED_TRANSITIONS: dict[AppStatus, set[AppStatus]] = {
+    AppStatus.draft: {AppStatus.ready, AppStatus.submitted, AppStatus.withdrawn},
+    AppStatus.ready: {AppStatus.submitted, AppStatus.withdrawn},
+    AppStatus.submitted: {AppStatus.interview, AppStatus.rejected, AppStatus.withdrawn},
+    AppStatus.interview: {AppStatus.offer, AppStatus.rejected, AppStatus.withdrawn},
+    AppStatus.offer: set(),
+    AppStatus.rejected: set(),
+    AppStatus.withdrawn: set(),
+}
+
+
+def _status_value(value: object) -> str:
+    return value.value if isinstance(value, AppStatus) else str(value)
+
+
+def _method_value(value: object) -> str:
+    return value.value if isinstance(value, AppMethod) else str(value)
+
+
+async def _job_for(db: AsyncSession, job_id: str) -> Job:
+    job = await db.scalar(select(Job).where(Job.id == job_id).options(selectinload(Job.company)))
+    if job is None:
+        job = await db.get(Job, job_id)
+    if job is None:
+        raise ApiError(404, "NOT_FOUND", "Job not found.")
+    return job
+
+
+def _app_out(app: Application, job: Job | None) -> ApplicationOut:
+    return ApplicationOut(
+        id=str(app.id),
+        job=_card(job, set()) if job else None,
+        resume_id=str(app.resume_id) if app.resume_id else None,
+        generation_id=str(app.generation_id) if app.generation_id else None,
+        status=_status_value(app.status),
+        method=_method_value(app.method),
+        applied_at=app.applied_at.isoformat() if app.applied_at else None,
+        notes=app.notes,
+        next_action_at=app.next_action_at.isoformat() if app.next_action_at else None,
+        created_at=app.created_at.isoformat() if app.created_at else None,
+        updated_at=app.updated_at.isoformat() if app.updated_at else None,
+    )
+
+
+async def create_application(
+    db: AsyncSession,
+    user: User,
+    *,
+    job_id: str,
+    resume_id: str | None,
+    generation_id: str | None,
+    method: str,
+    notes: str,
+) -> Application:
+    job = await _job_for(db, job_id)
+    existing = await db.scalar(
+        select(Application).where(Application.user_id == user.id, Application.job_id == job_id)
+    )
+    if existing is not None:
+        return existing
+
+    if resume_id:
+        resume = await db.get(Resume, resume_id)
+        if resume is None or str(resume.user_id) != str(user.id):
+            raise ApiError(404, "NOT_FOUND", "Resume not found.")
+    if generation_id:
+        generation = await db.get(Generation, generation_id)
+        if generation is None or str(generation.user_id) != str(user.id):
+            raise ApiError(404, "NOT_FOUND", "Generation not found.")
+
+    try:
+        parsed_method = AppMethod(method)
+    except ValueError as exc:
+        raise ApiError(422, "VALIDATION_ERROR", f"Invalid method: {method}") from exc
+
+    now = datetime.now(timezone.utc)
+    status = (
+        AppStatus.submitted
+        if parsed_method in (AppMethod.manual, AppMethod.assisted)
+        else AppStatus.draft
+    )
+    app = Application(
+        user_id=user.id,
+        job_id=job.id,
+        resume_id=resume_id,
+        generation_id=generation_id,
+        status=status,
+        method=parsed_method,
+        applied_at=now if status == AppStatus.submitted else None,
+        notes=notes or None,
+    )
+    db.add(app)
+    await db.flush()
+    db.add(
+        ApplicationEvent(application_id=app.id, type="created", payload={"status": status.value})
+    )
+    if status == AppStatus.submitted:
+        db.add(
+            ApplicationEvent(
+                application_id=app.id, type="submitted", payload={"method": parsed_method.value}
+            )
+        )
+
+    match = await db.scalar(select(Match).where(Match.user_id == user.id, Match.job_id == job_id))
+    if match is not None:
+        match.status = MatchStatus.applied
+
+    await db.commit()
+    await db.refresh(app)
+    return app
+
+
+async def list_applications(
+    db: AsyncSession,
+    user: User,
+    *,
+    status: str | None = None,
+    limit: int = 50,
+) -> list[ApplicationOut]:
+    stmt = (
+        select(Application, Job)
+        .join(Job, Application.job_id == Job.id)
+        .where(Application.user_id == user.id)
+        .options(selectinload(Job.company))
+        .order_by(Application.updated_at.desc())
+        .limit(limit)
+    )
+    if status:
+        try:
+            stmt = stmt.where(Application.status == AppStatus(status))
+        except ValueError:
+            pass
+    rows = (await db.execute(stmt)).all()
+    return [_app_out(app, job) for app, job in rows]
+
+
+async def get_application(db: AsyncSession, user: User, application_id: str) -> ApplicationOut:
+    row = (
+        await db.execute(
+            select(Application, Job)
+            .join(Job, Application.job_id == Job.id)
+            .where(Application.id == application_id, Application.user_id == user.id)
+            .options(selectinload(Job.company))
+        )
+    ).first()
+    if row is None:
+        raise ApiError(404, "NOT_FOUND", "Application not found.")
+    app, job = row
+    return _app_out(app, job)
+
+
+async def update_application(
+    db: AsyncSession,
+    user: User,
+    application_id: str,
+    *,
+    status: str | None,
+    note: str | None,
+    next_action_at: str | None,
+    notes: str | None,
+) -> ApplicationOut:
+    app = await db.get(Application, application_id)
+    if app is None or str(app.user_id) != str(user.id):
+        raise ApiError(404, "NOT_FOUND", "Application not found.")
+
+    if status:
+        try:
+            new_status = AppStatus(status)
+        except ValueError as exc:
+            raise ApiError(422, "VALIDATION_ERROR", f"Invalid status: {status}") from exc
+        current = app.status if isinstance(app.status, AppStatus) else AppStatus(str(app.status))
+        if new_status != current and new_status not in ALLOWED_TRANSITIONS.get(current, set()):
+            raise ApiError(
+                409, "INVALID_STATE", f"Cannot move from {current.value} to {new_status.value}."
+            )
+        if new_status != current:
+            payload: dict[str, Any] = {"from": current.value, "to": new_status.value}
+            if note:
+                payload["note"] = note
+            db.add(ApplicationEvent(application_id=app.id, type="status_changed", payload=payload))
+            app.status = new_status
+            if new_status == AppStatus.submitted and app.applied_at is None:
+                app.applied_at = datetime.now(timezone.utc)
+    elif note:
+        db.add(ApplicationEvent(application_id=app.id, type="note", payload={"note": note}))
+
+    if notes is not None:
+        app.notes = notes
+    if next_action_at:
+        try:
+            parsed_dt = datetime.fromisoformat(next_action_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ApiError(422, "VALIDATION_ERROR", "next_action_at must be ISO-8601.") from exc
+        app.next_action_at = parsed_dt
+
+    await db.commit()
+    await db.refresh(app)
+    job = await _job_for(db, str(app.job_id))
+    return _app_out(app, job)
+
+
+async def list_events(db: AsyncSession, user: User, application_id: str) -> list[ApplicationEvent]:
+    app = await db.get(Application, application_id)
+    if app is None or str(app.user_id) != str(user.id):
+        raise ApiError(404, "NOT_FOUND", "Application not found.")
+    rows = await db.scalars(
+        select(ApplicationEvent)
+        .where(ApplicationEvent.application_id == application_id)
+        .order_by(ApplicationEvent.created_at.asc())
+    )
+    return list(rows.all())
+
+
+async def schedule_followup(
+    db: AsyncSession, user: User, application_id: str, next_action_at: str
+) -> None:
+    app = await db.get(Application, application_id)
+    if app is None or str(app.user_id) != str(user.id):
+        raise ApiError(404, "NOT_FOUND", "Application not found.")
+    try:
+        parsed_dt = datetime.fromisoformat(next_action_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ApiError(422, "VALIDATION_ERROR", "next_action_at must be ISO-8601.") from exc
+    app.next_action_at = parsed_dt
+    db.add(
+        ApplicationEvent(
+            application_id=app.id,
+            type="followup_scheduled",
+            payload={"next_action_at": parsed_dt.isoformat()},
+        )
+    )
+    await db.commit()

@@ -78,6 +78,7 @@ pnpm build
   FTS-style search with filters, save/dismiss hooks
 - [x] Matching (deterministic evidence-cited scoring), in-app notifications,
   Redis-backed SSE stream with replay, task polling fallback
-- [ ] Grounded tailored-resume generation and the application tracker
+- [x] Grounded deterministic tailored-resume generation with factuality validation
+  (fail-closed), PDF rendering, diff endpoint, and application tracker with status machine
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
