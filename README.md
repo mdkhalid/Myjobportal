@@ -76,7 +76,8 @@ pnpm build
   deterministic parser with confidence, inline parse + recorded task, ARQ worker entrypoint
 - [x] Job ingestion (RemoteOK/Remotive adapters), normalization + dedupe, region model,
   FTS-style search with filters, save/dismiss hooks
-- [ ] Matching with SSE progress, grounded tailored-resume generation, and the
-  application tracker
+- [x] Matching (deterministic evidence-cited scoring), in-app notifications,
+  Redis-backed SSE stream with replay, task polling fallback
+- [ ] Grounded tailored-resume generation and the application tracker
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
