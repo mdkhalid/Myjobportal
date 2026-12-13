@@ -113,6 +113,14 @@ pnpm build
   `POST /agent/match-runs`, `GET /agent/match-runs[/{id}]`. Plus missing-skill
   aggregation (`GET /matches/skill-gaps`). The LLM planner plugs in behind
   the same tools once an LLM gateway is wired.
-- Next in Phase 2: batch generation, then portal adapters.
+- [x] Batch generation (F-BATCH-01/02, F-GEN-09, migration `phase2_004`):
+  server-resolved selection snapshot (selected jobs or all matches), preflight
+  reporting expired/already-applied/dismissed/duplicate/over-limit exclusions
+  (default cap 25, hard cap 50), draft → start with per-item stage machine
+  (queued → generating_resume → generated/failed), per-item failure isolation,
+  counters, pause/resume/cancel/retry, budget ceiling check, and
+  `batch.*` SSE progress events. Browser apply stages follow `generated` in
+  the portal slice.
+- Next in Phase 2: portal adapter allowlist + consents, then browser apply.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

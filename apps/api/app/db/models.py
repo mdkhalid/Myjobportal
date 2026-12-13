@@ -125,6 +125,33 @@ class MemorySource(str, enum.Enum):
     derived = "derived"
 
 
+class BatchStatus(str, enum.Enum):
+    draft = "draft"
+    queued = "queued"
+    running = "running"
+    paused = "paused"
+    completed = "completed"
+    cancelled = "cancelled"
+    failed = "failed"
+
+
+class ApplyStage(str, enum.Enum):
+    queued = "queued"
+    generating_resume = "generating_resume"
+    validating = "validating"
+    rendering = "rendering"
+    generated = "generated"
+    preparing = "preparing"
+    authenticating = "authenticating"
+    filling = "filling"
+    awaiting_user = "awaiting_user"
+    submitting = "submitting"
+    submitted = "submitted"
+    failed = "failed"
+    skipped = "skipped"
+    cancelled = "cancelled"
+
+
 class TaskStatus(str, enum.Enum):
     queued = "queued"
     running = "running"
@@ -190,6 +217,9 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan"
     )
     agent_runs: Mapped[list[AgentRun]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    batches: Mapped[list[Batch]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
 
@@ -789,6 +819,92 @@ class AgentStep(Base):
     run: Mapped[AgentRun] = relationship(back_populates="step_records")
 
 
+class Batch(Base):
+    __tablename__ = "batches"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    status: Mapped[BatchStatus] = mapped_column(
+        Enum(BatchStatus), nullable=False, default=BatchStatus.draft
+    )
+    selection: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    options: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    total: Mapped[int] = mapped_column(nullable=False, default=0)
+    queued: Mapped[int] = mapped_column(nullable=False, default=0)
+    running: Mapped[int] = mapped_column(nullable=False, default=0)
+    succeeded: Mapped[int] = mapped_column(nullable=False, default=0)
+    failed: Mapped[int] = mapped_column(nullable=False, default=0)
+    skipped: Mapped[int] = mapped_column(nullable=False, default=0)
+    awaiting_user: Mapped[int] = mapped_column(nullable=False, default=0)
+    estimated_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped[User] = relationship(back_populates="batches")
+    items: Mapped[list[BatchItem]] = relationship(
+        back_populates="batch",
+        cascade="all, delete-orphan",
+        order_by="BatchItem.position",
+    )
+
+
+class BatchItem(Base):
+    __tablename__ = "batch_items"
+    __table_args__ = (
+        UniqueConstraint("batch_id", "job_id", name="uq_batch_items_batch_job"),
+        Index("ix_batch_items_batch_stage", "batch_id", "stage"),
+    )
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    batch_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("batches.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    job_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    resume_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("resumes.id", ondelete="SET NULL"), nullable=True
+    )
+    generation_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("generations.id", ondelete="SET NULL"), nullable=True
+    )
+    application_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("applications.id", ondelete="SET NULL"), nullable=True
+    )
+    stage: Mapped[ApplyStage] = mapped_column(
+        Enum(ApplyStage), nullable=False, default=ApplyStage.queued
+    )
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    position: Mapped[int] = mapped_column(nullable=False, default=0)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    batch: Mapped[Batch] = relationship(back_populates="items")
+
+
 __all__ = [
     "AgentRun",
     "AgentStep",
@@ -797,7 +913,11 @@ __all__ = [
     "AppStatus",
     "Application",
     "ApplicationEvent",
+    "ApplyStage",
     "AuthRefreshToken",
+    "Batch",
+    "BatchItem",
+    "BatchStatus",
     "AuthToken",
     "Base",
     "Company",

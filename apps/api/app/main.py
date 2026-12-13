@@ -12,6 +12,7 @@ from app.core.logging import configure_logging, get_logger
 from app.modules.agent.router import router as agent_router
 from app.modules.applications.router import router as applications_router
 from app.modules.auth.router import router as auth_router
+from app.modules.batches.router import router as batches_router
 from app.modules.generation.router import router as generation_router
 from app.modules.ingestion.router import router as ingestion_router
 from app.modules.jobs.router import router as jobs_router
@@ -81,6 +82,7 @@ def create_app() -> FastAPI:
     app.include_router(applications_router, prefix="/api/v1")
     app.include_router(memory_router, prefix="/api/v1")
     app.include_router(agent_router, prefix="/api/v1")
+    app.include_router(batches_router, prefix="/api/v1")
     return app
 
 
