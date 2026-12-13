@@ -74,7 +74,9 @@ pnpm build
 - [x] Postgres-backed auth/profile foundation
 - [x] Resume upload (PDF/DOCX validation), local storage backend, text extraction,
   deterministic parser with confidence, inline parse + recorded task, ARQ worker entrypoint
-- [ ] Job ingestion and search, matching with SSE progress, grounded
-  tailored-resume generation, and the application tracker
+- [x] Job ingestion (RemoteOK/Remotive adapters), normalization + dedupe, region model,
+  FTS-style search with filters, save/dismiss hooks
+- [ ] Matching with SSE progress, grounded tailored-resume generation, and the
+  application tracker
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
