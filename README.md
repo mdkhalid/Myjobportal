@@ -57,14 +57,19 @@ pnpm test
 pnpm build
 ```
 
-### Phase 0 scope
+### Phase 0 scope — completed
 
 - Monorepo modules for the agent/batch/memory domains
 - FastAPI with health/readiness, structured errors, auth (signup/login/refresh/logout), `/users/me`
 - React shell with Router, TanStack Query, login/signup pages
-- Docker Compose: Postgres+pgvector, Redis, MinIO, Mailpit
+- Docker Compose: Postgres+pgvector, Redis, MinIO (behind the `storage` profile), Mailpit
+- Pre-commit hooks, structured request logging, observability stubs
 - Additive note: the API currently uses an in-memory store for Phase 0; Postgres rows and
   migrations arrive in Phase 1. Email verification, password reset, and refresh reuse
   hardening follow the same path.
 
-See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
+### Phase 1 scope — in progress
+
+Postgres-backed auth/profile, resume upload + parsing + worker, job ingestion and
+search, matching with SSE progress, grounded tailored-resume generation, and the
+application tracker. See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

@@ -1,0 +1,1 @@
+- Prefers work to be committed incrementally during multi-step implementation tasks ("keep committing") rather than left uncommitted until prompted. Confidence: 0.7

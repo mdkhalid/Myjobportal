@@ -7,9 +7,12 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
-from app.core.errors import api_error_handler
+from app.core.errors import ApiError, api_error_handler
+from app.core.logging import configure_logging, get_logger
 from app.modules.auth.router import router as auth_router
 from app.modules.users.router import router as users_router
+
+logger = get_logger(__name__)
 
 
 @asynccontextmanager
@@ -19,6 +22,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    configure_logging()
     app = FastAPI(title="MyJobPortal API", version="0.1.0", lifespan=lifespan)
 
     app.add_middleware(
@@ -35,11 +39,17 @@ def create_app() -> FastAPI:
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         request.state.request_id = str(uuid4())
+        logger.info(
+            "request method=%s path=%s id=%s",
+            request.method,
+            request.url.path,
+            request.state.request_id,
+        )
         response = await call_next(request)
         response.headers["X-Request-ID"] = request.state.request_id
         return response
 
-    app.add_exception_handler(Exception, api_error_handler)
+    app.add_exception_handler(ApiError, api_error_handler)
 
     @app.get("/healthz")
     def healthz() -> dict[str, Any]:

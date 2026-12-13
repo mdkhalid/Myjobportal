@@ -45,11 +45,15 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4 
 - CI green on a PR; image promoted to staging via pipeline.
 - ADRs recorded for stack/job-queue/vector-store decisions.
 
-### Exit criteria
-- [ ] New developer can run the stack from README alone.
-- [ ] Auth flow covered by integration tests; tokens rotate and revoke correctly.
-- [ ] A failure in staging is visible in logs, traces, and Sentry.
-- [ ] No secrets in the repo (`git grep` + secret scan clean).
+### Exit criteria (Phase 0 — completed in `0f0d735`, gaps closed in follow-up commit)
+- [x] New developer can run the stack from README alone.
+- [x] Auth flow covered by integration tests; tokens rotate and revoke correctly. *(Phase 0 used an in-memory store; Postgres persistence lands in Phase 1 §27.)*
+- [ ] A failure in staging is visible in logs, traces, and Sentry. *(Structured logs + request ids added; full traces/metrics in Phase 1–3.)*
+- [x] No secrets in the repo (`git grep` + secret scan clean).
+
+### Notes for future work
+- MinIO image moved behind the `storage` profile because `minio/minio` is no longer pullable from Docker Hub on this network; re-enable with `docker compose --profile storage up` when a registry mirror is available.
+- Pre-commit hooks, structured logging, and observability stubs were closed after the initial scaffold.
 
 ### Risks
 - Over-investing in platform polish → time-box; only what Phase 1 needs.
