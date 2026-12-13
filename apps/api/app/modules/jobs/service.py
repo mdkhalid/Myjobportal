@@ -169,11 +169,8 @@ async def search_jobs(
 
 async def get_job(db: AsyncSession, user: User | None, job_id: str) -> JobDetailOut:
     job = await db.scalar(
-        select(Job)
-        .where(Job.id == job_id)
-        .options(selectinload(Job.company), selectinload(Job.source_id))
+        select(Job).where(Job.id == job_id).options(selectinload(Job.company))
     )
-    # The selectinload above is intentionally tolerant; fall back to a plain get.
     if job is None:
         job = await db.get(Job, job_id)
     if job is None:
