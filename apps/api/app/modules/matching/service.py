@@ -24,7 +24,7 @@ from app.db.models import (
     User,
     UserProfile,
 )
-from app.modules.matching.schemas import MatchOut, MatchPageOut
+from app.modules.matching.schemas import MatchOut, MatchPageOut, SkillGapOut, SkillGapsOut
 from app.modules.matching.scoring import score_job
 from app.modules.notifications.service import publish_notification
 from app.modules.resumes.service import resume_text_for_matching
@@ -225,6 +225,37 @@ async def list_matches(
     if has_more and page_rows:
         next_cursor = _encode_cursor({"score": float(page_rows[-1][0].score)})
     return MatchPageOut(items=items, next_cursor=next_cursor, has_more=has_more)
+
+
+async def get_skill_gaps(
+    db: AsyncSession,
+    user: User,
+    *,
+    min_score: float | None = None,
+    limit: int = 10,
+    match_limit: int = 100,
+) -> SkillGapsOut:
+    """Aggregate missing skills across the user's top matches (dismissed excluded)."""
+    stmt = (
+        select(Match)
+        .where(Match.user_id == user.id, Match.status != MatchStatus.dismissed)
+        .order_by(Match.score.desc())
+        .limit(max(1, min(match_limit, 500)))
+    )
+    if min_score is not None:
+        stmt = stmt.where(Match.score >= min_score)
+    matches = list((await db.scalars(stmt)).all())
+    counts: dict[str, int] = {}
+    for match in matches:
+        for skill in match.missing_skills or []:
+            name = str(skill).strip()
+            if name:
+                counts[name] = counts.get(name, 0) + 1
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return SkillGapsOut(
+        items=[SkillGapOut(skill=name, count=count) for name, count in ranked[:limit]],
+        matches_considered=len(matches),
+    )
 
 
 async def get_match(db: AsyncSession, user: User, match_id: str) -> MatchOut:

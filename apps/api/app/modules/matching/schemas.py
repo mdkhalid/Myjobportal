@@ -24,3 +24,13 @@ class MatchPageOut(BaseModel):
 
 class MatchRunRequest(BaseModel):
     resume_id: str | None = None
+
+
+class SkillGapOut(BaseModel):
+    skill: str
+    count: int
+
+
+class SkillGapsOut(BaseModel):
+    items: list[SkillGapOut]
+    matches_considered: int

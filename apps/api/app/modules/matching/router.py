@@ -3,8 +3,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User
 from app.db.session import get_db
-from app.modules.matching.schemas import MatchOut, MatchPageOut, MatchRunRequest
-from app.modules.matching.service import get_match, list_matches, run_matching, set_feedback
+from app.modules.matching.schemas import (
+    MatchOut,
+    MatchPageOut,
+    MatchRunRequest,
+    SkillGapsOut,
+)
+from app.modules.matching.service import (
+    get_match,
+    get_skill_gaps,
+    list_matches,
+    run_matching,
+    set_feedback,
+)
 from app.modules.users.router import get_current_user_obj
 
 router = APIRouter(prefix="/matches", tags=["matches"])
@@ -28,6 +39,19 @@ async def list_matches_endpoint(
         sort=sort,
         limit=limit,
         cursor=cursor,
+    )
+
+
+@router.get("/skill-gaps", response_model=SkillGapsOut)
+async def skill_gaps_endpoint(
+    min_score: float | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    match_limit: int = Query(default=100, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> SkillGapsOut:
+    return await get_skill_gaps(
+        db, current_user, min_score=min_score, limit=limit, match_limit=match_limit
     )
 
 

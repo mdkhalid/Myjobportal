@@ -176,11 +176,12 @@ Unattended/scheduled apply, portals outside the allowlist, billing, browser exte
 
 ### Implementation notes (Phase 2, in progress)
 - **Verified fact store landed first** (dependency order: facts feed the matching agent, generation, and form filling). `user_facts`/`memory_events` ship via migration `phase2_001`; resume parse syncs unconfirmed facts, resume corrections and profile edits sync confirmed `user_edit` facts. Supersession keeps one active row per `(user_id, fact_key)` (partial unique index; deferred self-FK); forget deletes the whole version chain so superseded rows cannot resurrect. Every write emits a `memory_events` audit row (created/superseded/updated/confirmed/forgotten/conflict_skipped).
-- Generation still reads `parsed_json` (the Phase 1 path is unchanged); switching it to confirmed facts lands with the matching-agent slice, which must use `get_confirmed_facts` only.
+- Generation still reads `parsed_json` (the Phase 1 path is unchanged); the matching agent already restricts fact citations to `get_confirmed_facts`, and switching generation itself to confirmed facts lands with the batch-generation slice.
 - `/memory/export` is currently a synchronous JSON download; the spec'd async ZIP (`202` + task) is deferred to the export/answers slice.
 - Postgres RLS (`SET LOCAL app.user_id`) is not yet enabled globally (F-MEM-05): repositories scope every query by `user_id` and cross-user access returns 404 (IDOR tests cover facts). Enabling RLS table-by-table ships with the session-scoping rollout.
 - **Answer bank landed next** (F-MEM-02, migration `phase2_002`): canonical question keys are hashes of the normalized question; answers carry type, source, confirmation, reuse consent, version, `use_count`/`last_used_at`, and audit events. Reuse (`get_reusable_answer`, for handoff/form filling) requires confirmed + consented and matches by exact key or token similarity ≥ 0.6; embeddings stay null until an embedding provider exists.
-- Preference learning (F-MEM-03), bounded matching agent, and batch generation/apply remain to be built in that order.
+- **Bounded matching agent landed next** (F-AGT-01/02/03, migration `phase2_003`): deterministic tool-only loop with exact-span + confirmed-fact evidence validation, deterministic fallback rationale for invalid evaluations, `save_matches` rejection of unretrieved job IDs, rerun status preservation, and `agent_runs`/`agent_steps` audit (hashes, latency, evidence result). Missing-skill aggregation ships as `GET /matches/skill-gaps`. Hybrid vector recall and the LLM planner/rerank remain deferred behind the same tool contracts (no embedding/LLM provider is wired yet).
+- Preference learning (F-MEM-03) and batch generation/apply remain to be built next.
 
 ---
 

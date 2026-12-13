@@ -189,6 +189,9 @@ class User(Base):
     answers: Mapped[list[ApplicationAnswer]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    agent_runs: Mapped[list[AgentRun]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class UserProfile(Base):
@@ -729,7 +732,66 @@ class ApplicationAnswer(Base):
     user: Mapped[User] = relationship(back_populates="answers")
 
 
+class AgentRun(Base):
+    __tablename__ = "agent_runs"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
+    input: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    output: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    tokens_in: Mapped[int | None] = mapped_column(nullable=True)
+    tokens_out: Mapped[int | None] = mapped_column(nullable=True)
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    steps: Mapped[int] = mapped_column(nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped[User | None] = relationship(back_populates="agent_runs")
+    step_records: Mapped[list[AgentStep]] = relationship(
+        back_populates="run", cascade="all, delete-orphan", order_by="AgentStep.idx"
+    )
+
+
+class AgentStep(Base):
+    __tablename__ = "agent_steps"
+    __table_args__ = (UniqueConstraint("run_id", "idx", name="uq_agent_steps_run_idx"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("agent_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    idx: Mapped[int] = mapped_column(nullable=False)
+    tool: Mapped[str] = mapped_column(String(100), nullable=False)
+    input_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    output_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    evidence_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    run: Mapped[AgentRun] = relationship(back_populates="step_records")
+
+
 __all__ = [
+    "AgentRun",
+    "AgentStep",
     "AppMethod",
     "ApplicationAnswer",
     "AppStatus",

@@ -102,6 +102,17 @@ pnpm build
   counts/last-used tracking, similarity-ranked search (`GET /memory/answers?q=`),
   provenance, and forget/export support. Deterministic token similarity is
   used until an embedding provider exists.
-- Next in Phase 2: bounded matching agent, then batch generation.
+- [x] Bounded matching agent (F-AGT-01/02/03, migration `phase2_003`):
+  deterministic tool-only loop (`plan → get_master_resume → get_user_facts →
+  search_jobs → score_candidates → verify_evidence → save_matches`, ≤ 8 steps,
+  ≤ 40 candidates) with evidence-cited rationale validated against exact job
+  spans and confirmed fact IDs (invalid evaluations fall back to the
+  deterministic rationale), persistence that rejects job IDs `search_jobs`
+  did not return, status-preserving reruns, and a full `agent_runs`/
+  `agent_steps` audit trail (input/output hashes, latency, evidence result).
+  `POST /agent/match-runs`, `GET /agent/match-runs[/{id}]`. Plus missing-skill
+  aggregation (`GET /matches/skill-gaps`). The LLM planner plugs in behind
+  the same tools once an LLM gateway is wired.
+- Next in Phase 2: batch generation, then portal adapters.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
