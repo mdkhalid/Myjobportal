@@ -174,6 +174,13 @@ Cover letters (basic deterministic version included), saved-search alerts, brows
 ### Explicitly out of scope
 Unattended/scheduled apply, portals outside the allowlist, billing, browser extension, employer portal.
 
+### Implementation notes (Phase 2, in progress)
+- **Verified fact store landed first** (dependency order: facts feed the matching agent, generation, and form filling). `user_facts`/`memory_events` ship via migration `phase2_001`; resume parse syncs unconfirmed facts, resume corrections and profile edits sync confirmed `user_edit` facts. Supersession keeps one active row per `(user_id, fact_key)` (partial unique index; deferred self-FK); forget deletes the whole version chain so superseded rows cannot resurrect. Every write emits a `memory_events` audit row (created/superseded/updated/confirmed/forgotten/conflict_skipped).
+- Generation still reads `parsed_json` (the Phase 1 path is unchanged); switching it to confirmed facts lands with the matching-agent slice, which must use `get_confirmed_facts` only.
+- `/memory/export` is currently a synchronous JSON download; the spec'd async ZIP (`202` + task) is deferred to the export/answers slice.
+- Postgres RLS (`SET LOCAL app.user_id`) is not yet enabled globally (F-MEM-05): repositories scope every query by `user_id` and cross-user access returns 404 (IDOR tests cover facts). Enabling RLS table-by-table ships with the session-scoping rollout.
+- Answer bank (F-MEM-02), preference learning (F-MEM-03), bounded matching agent, and batch generation/apply remain to be built in that order.
+
 ---
 
 ## Phase 3 — Scale & reliability

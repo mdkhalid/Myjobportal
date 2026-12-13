@@ -5,10 +5,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
-from app.db.models import ParseStatus, Resume, ResumeKind, User
+from app.db.models import MemorySource, ParseStatus, Resume, ResumeKind, User
 from app.db.session import get_db
 from app.integrations.documents import sniff_mime
 from app.integrations.storage import get_storage
+from app.modules.memory.service import sync_from_parsed_resume
 from app.modules.resumes.schemas import ResumeOut, ResumePatch
 from app.modules.resumes.service import create_upload, parse_resume_id
 from app.modules.users.router import get_current_user_obj
@@ -110,6 +111,10 @@ async def patch_resume_endpoint(
     merged.update(payload.parsed)
     resume.parsed_json = merged
     resume.version = int(resume.version or 1) + 1
+    # Saving corrections is the user confirming the parsed facts.
+    await sync_from_parsed_resume(
+        db, str(current_user.id), merged, source=MemorySource.user_edit, confirm=True
+    )
     await db.commit()
     await db.refresh(resume)
     return _resume_out(resume)

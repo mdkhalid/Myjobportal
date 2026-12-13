@@ -5,6 +5,7 @@ from app.core.errors import ApiError
 from app.core.security import decode_token
 from app.db.models import RemoteType, User, UserProfile, UserRole
 from app.db.session import get_db
+from app.modules.memory.service import sync_from_profile
 from app.modules.users.schemas import MeOut, ProfileOut, ProfilePatch
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -113,6 +114,8 @@ async def patch_profile_endpoint(
                 raise ApiError(422, "VALIDATION_ERROR", f"Invalid remote_pref: {value}") from exc
         else:
             setattr(profile, field, value)
+    # Explicit profile edits are confirmed facts in the memory store.
+    await sync_from_profile(db, str(current_user.id), profile, fields=set(data))
     await db.commit()
     result = _profile_out(profile)
     if result is None:

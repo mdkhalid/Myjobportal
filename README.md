@@ -84,4 +84,19 @@ pnpm build
   jobs search/detail, matches with breakdowns, generation preview/download,
   application tracker, SSE-driven query invalidation
 
+### Phase 2 scope — in progress
+
+- [x] Verified fact store (F-MEM-01 + facts part of F-MEM-04): `user_facts` +
+  `memory_events` (migration `phase2_001`), versioned/superseding facts with
+  provenance, confidence, and confirmation state. Parsed-resume facts sync
+  unconfirmed at parse time; saving resume corrections confirms them; profile
+  edits sync as confirmed `user_edit` facts. API: `/memory/facts` CRUD +
+  confirm + forget (whole version chain) + `/memory/provenance/fact/{id}` +
+  `/memory/facts/sync` backfill + `/memory/export`. Only confirmed active
+  facts are eligible for generation/agent use (`get_confirmed_facts`);
+  confirmed user edits win over later resume syncs (conflict event recorded);
+  cross-user access returns 404.
+- Next in Phase 2: answer bank (F-MEM-02), then bounded matching agent and
+  batch generation.
+
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

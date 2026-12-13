@@ -4,8 +4,19 @@ import enum
 from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, DateTime, Enum, ForeignKey, String, Text, UniqueConstraint, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -105,6 +116,14 @@ class AppMethod(str, enum.Enum):
     auto = "auto"
 
 
+class MemorySource(str, enum.Enum):
+    resume = "resume"
+    user_edit = "user_edit"
+    application_answer = "application_answer"
+    import_ = "import"
+    derived = "derived"
+
+
 class TaskStatus(str, enum.Enum):
     queued = "queued"
     running = "running"
@@ -158,6 +177,12 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan"
     )
     saved_searches: Mapped[list[SavedSearch]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    facts: Mapped[list[UserFact]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    memory_events: Mapped[list[MemoryEvent]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
 
@@ -580,6 +605,84 @@ class SavedSearch(Base):
     user: Mapped[User] = relationship(back_populates="saved_searches")
 
 
+class UserFact(Base):
+    __tablename__ = "user_facts"
+    __table_args__ = (
+        Index("ix_user_facts_user_kind_confirmed", "user_id", "kind", "confirmed_at"),
+        Index(
+            "uq_user_facts_active_key",
+            "user_id",
+            "fact_key",
+            unique=True,
+            postgresql_where="superseded_by IS NULL",
+        ),
+        Index(
+            "ix_user_facts_value_gin",
+            "value",
+            postgresql_using="gin",
+            postgresql_ops={"value": "jsonb_path_ops"},
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # contact | experience | education | skill | authorization | preference |
+    # headline | summary | link | project | certification | language
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    fact_key: Mapped[str] = mapped_column(String(300), nullable=False)
+    value: Mapped[object] = mapped_column(JSONB, nullable=False)
+    source: Mapped[MemorySource] = mapped_column(
+        Enum(
+            MemorySource,
+            name="memory_source",
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+        default=MemorySource.resume,
+    )
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    version: Mapped[int] = mapped_column(nullable=False, default=1)
+    superseded_by: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False),
+        # Deferred so supersession can flush the old row before inserting
+        # its replacement (partial unique index on the active fact_key).
+        ForeignKey("user_facts.id", ondelete="SET NULL", deferrable=True, initially="DEFERRED"),
+        nullable=True,
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="facts")
+
+
+class MemoryEvent(Base):
+    __tablename__ = "memory_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    type: Mapped[str] = mapped_column(String(100), nullable=False)
+    entity: Mapped[str] = mapped_column(String(100), nullable=False)
+    entity_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    payload: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="memory_events")
+
+
 __all__ = [
     "AppMethod",
     "AppStatus",
@@ -597,6 +700,8 @@ __all__ = [
     "JobSource",
     "Match",
     "MatchStatus",
+    "MemoryEvent",
+    "MemorySource",
     "Notification",
     "ParseStatus",
     "RemoteType",
@@ -608,6 +713,7 @@ __all__ = [
     "TaskRun",
     "TaskStatus",
     "User",
+    "UserFact",
     "UserProfile",
     "UserRole",
     "UserStatus",

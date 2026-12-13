@@ -10,6 +10,7 @@ from app.core.errors import ApiError
 from app.db.models import ParseStatus, Resume, ResumeKind, TaskRun, TaskStatus, UserProfile
 from app.integrations.documents import extract_text
 from app.integrations.storage import get_storage
+from app.modules.memory.service import sync_from_parsed_resume
 from app.modules.resumes.parser import parse_resume_text, resume_to_text
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -107,6 +108,10 @@ async def parse_resume_id(db: AsyncSession, resume_id: str) -> Resume:
 
     resume.parsed_json = parsed
     resume.parse_status = ParseStatus.parsed
+
+    # Verified-fact store (Phase 2): parsed facts start unconfirmed; the
+    # user's profile-confirm step (resume PATCH) confirms them.
+    await sync_from_parsed_resume(db, str(resume.user_id), parsed)
 
     # Best-effort profile sync: fill empty fields from the parsed resume.
     profile = await db.get(UserProfile, resume.user_id)

@@ -1,0 +1,137 @@
+import json
+
+from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import User
+from app.db.session import get_db
+from app.modules.memory.schemas import (
+    FactCreateRequest,
+    FactListOut,
+    FactOut,
+    FactPatchRequest,
+    ForgetRequest,
+    ProvenanceOut,
+    SyncOut,
+    SyncRequest,
+)
+from app.modules.memory.service import (
+    confirm_fact,
+    create_fact,
+    export_memory,
+    forget_entity,
+    forget_fact,
+    get_provenance,
+    list_facts,
+    sync_facts_from_resume,
+    update_fact,
+)
+from app.modules.users.router import get_current_user_obj
+
+router = APIRouter(prefix="/memory", tags=["memory"])
+
+
+@router.get("/facts", response_model=FactListOut)
+async def list_facts_endpoint(
+    kind: str | None = Query(default=None),
+    confirmed_only: bool = Query(default=False),
+    include_superseded: bool = Query(default=False),
+    limit: int = Query(default=200, ge=1, le=1000),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> FactListOut:
+    items = await list_facts(
+        db,
+        current_user,
+        kind=kind,
+        confirmed_only=confirmed_only,
+        include_superseded=include_superseded,
+        limit=limit,
+    )
+    return FactListOut(items=items)
+
+
+@router.post("/facts", status_code=201, response_model=FactOut)
+async def create_fact_endpoint(
+    payload: FactCreateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> FactOut:
+    return await create_fact(
+        db,
+        current_user,
+        kind=payload.kind,
+        fact_key=payload.fact_key,
+        value=payload.value,
+        source=payload.source,
+        confidence=payload.confidence,
+    )
+
+
+@router.post("/facts/sync", response_model=SyncOut)
+async def sync_facts_endpoint(
+    payload: SyncRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> SyncOut:
+    return await sync_facts_from_resume(db, current_user, resume_id=payload.resume_id)
+
+
+@router.patch("/facts/{fact_id}", response_model=FactOut)
+async def patch_fact_endpoint(
+    fact_id: str,
+    payload: FactPatchRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> FactOut:
+    return await update_fact(db, current_user, fact_id, payload.model_dump(exclude_unset=True))
+
+
+@router.post("/facts/{fact_id}/confirm", response_model=FactOut)
+async def confirm_fact_endpoint(
+    fact_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> FactOut:
+    return await confirm_fact(db, current_user, fact_id)
+
+
+@router.delete("/facts/{fact_id}", status_code=204)
+async def delete_fact_endpoint(
+    fact_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> None:
+    await forget_fact(db, current_user, fact_id)
+
+
+@router.post("/forget", status_code=204)
+async def forget_endpoint(
+    payload: ForgetRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> None:
+    await forget_entity(db, current_user, payload.entity, payload.id)
+
+
+@router.get("/provenance/{entity}/{entity_id}", response_model=ProvenanceOut)
+async def provenance_endpoint(
+    entity: str,
+    entity_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> ProvenanceOut:
+    return await get_provenance(db, current_user, entity, entity_id)
+
+
+@router.get("/export")
+async def export_endpoint(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> Response:
+    data = await export_memory(db, current_user)
+    return Response(
+        content=json.dumps(data),
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="memory-export.json"'},
+    )
