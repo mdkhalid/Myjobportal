@@ -152,6 +152,13 @@ class ApplyStage(str, enum.Enum):
     cancelled = "cancelled"
 
 
+class ConsentScope(str, enum.Enum):
+    portal_account = "portal_account"
+    auto_apply = "auto_apply"
+    memory_learning = "memory_learning"
+    data_processing = "data_processing"
+
+
 class TaskStatus(str, enum.Enum):
     queued = "queued"
     running = "running"
@@ -219,7 +226,11 @@ class User(Base):
     agent_runs: Mapped[list[AgentRun]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
-    batches: Mapped[list[Batch]] = relationship(
+    batches: Mapped[list[Batch]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    portal_accounts: Mapped[list[PortalAccount]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    consents: Mapped[list[Consent]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
 
@@ -905,6 +916,90 @@ class BatchItem(Base):
     batch: Mapped[Batch] = relationship(back_populates="items")
 
 
+class PortalAdapter(Base):
+    __tablename__ = "portal_adapters"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    domain: Mapped[str] = mapped_column(String(300), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    version: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active", index=True)
+    capabilities: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    config: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    accounts: Mapped[list[PortalAccount]] = relationship(back_populates="adapter")
+
+
+class PortalAccount(Base):
+    __tablename__ = "portal_accounts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "adapter_id", name="uq_portal_accounts_user_adapter"),
+    )
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    adapter_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("portal_adapters.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    login_identifier: Mapped[str | None] = mapped_column(Text, nullable=True)
+    credential_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
+    session_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
+    consented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="portal_accounts")
+    adapter: Mapped[PortalAdapter] = relationship(back_populates="accounts")
+
+
+class Consent(Base):
+    __tablename__ = "consents"
+    __table_args__ = (Index("ix_consents_user_scope_adapter", "user_id", "scope", "adapter_id"),)
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    scope: Mapped[ConsentScope] = mapped_column(Enum(ConsentScope), nullable=False)
+    adapter_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("portal_adapters.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    granted: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    version: Mapped[str] = mapped_column(String(100), nullable=False)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="consents")
+
+
 __all__ = [
     "AgentRun",
     "AgentStep",
@@ -921,6 +1016,8 @@ __all__ = [
     "AuthToken",
     "Base",
     "Company",
+    "Consent",
+    "ConsentScope",
     "EmploymentType",
     "GenStatus",
     "GenType",
@@ -933,6 +1030,8 @@ __all__ = [
     "MemorySource",
     "Notification",
     "ParseStatus",
+    "PortalAccount",
+    "PortalAdapter",
     "RemoteType",
     "Resume",
     "ResumeKind",

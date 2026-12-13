@@ -121,6 +121,15 @@ pnpm build
   counters, pause/resume/cancel/retry, budget ceiling check, and
   `batch.*` SSE progress events. Browser apply stages follow `generated` in
   the portal slice.
-- Next in Phase 2: portal adapter allowlist + consents, then browser apply.
+- [x] Portal allowlist + consents (F-PORT-01 foundation, F-ADM-06/07
+  foundation, migration `phase2_005`): seeded pilot adapters (Greenhouse,
+  Lever, Ashby) with capabilities and honest ToS-review status, an allowlist
+  guard (`require_enabled_adapter`), per-portal consent records
+  (`POST/GET /consents`, scopes incl. `portal_account`), consent-gated portal
+  connection (credentials are never accepted by the API; only vault refs are
+  stored), revocation that purges credential/session refs and records
+  `granted=false`, and admin adapter controls (`/admin/portals`, instant
+  disable kill switch). Browser/live-view apply remains the next slice.
+- Next in Phase 2: browser apply agent on dry-run/pilot adapters.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

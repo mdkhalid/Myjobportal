@@ -20,6 +20,9 @@ from app.modules.matching.router import router as matching_router
 from app.modules.matching.tasks_router import router as tasks_router
 from app.modules.memory.router import router as memory_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.portals.router import admin_router as portals_admin_router
+from app.modules.portals.router import consents_router
+from app.modules.portals.router import router as portals_router
 from app.modules.resumes.router import router as resumes_router
 from app.modules.users.router import router as users_router
 
@@ -83,6 +86,9 @@ def create_app() -> FastAPI:
     app.include_router(memory_router, prefix="/api/v1")
     app.include_router(agent_router, prefix="/api/v1")
     app.include_router(batches_router, prefix="/api/v1")
+    app.include_router(portals_router, prefix="/api/v1")
+    app.include_router(consents_router, prefix="/api/v1")
+    app.include_router(portals_admin_router, prefix="/api/v1")
     return app
 
 
