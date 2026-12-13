@@ -1,0 +1,360 @@
+# Phase-Wise Development Plan — MyJobPortal
+
+No calendar estimates — phases are **ordered by dependency** and each has objective **exit criteria**. A phase starts only when the previous gate passes (or the team explicitly accepts the gap).
+
+## 1. Phase overview
+
+| Phase | Theme | Outcome | Exit gate |
+|---|---|---|---|
+| **0** | Foundations | Runnable skeleton, CI/CD, auth, observability | Deployable hello-world with login on staging |
+| **1** | End-to-end MVP | Upload → parse → match → tailor → apply assist; India/international sourcing | Real user completes the full journey |
+| **2** | Agentic automation & trust | Matching agent, one-click batch apply, agentic portal filling, memory, cover letters, alerts, cost controls | Batch apply pilot on 1–3 ATS with zero unsupported claims and zero duplicate submissions |
+| **3** | Scale & reliability | 10× load, browser-pool scaling, adapter health, HA, DR, retention/GDPR | Load test + failover drill pass with SLOs met |
+| **4** | Ecosystem & unattended | Scheduled unattended apply on approved portals, extension, billing, employer side (optional) | Compliance-reviewed unattended automation and monetization live |
+| **5** | Intelligence | Career agent, interview prep, salary/skill insights | Demonstrated user value beyond apply workflow |
+
+```
+Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4 ──► Phase 5
+   │            │           │           │
+   └ platform   └ vertical  └ agentic   └ scale
+     baseline     slice       apply       + HA
+```
+
+---
+
+## Phase 0 — Foundations
+
+**Goal:** every engineering concern that is painful to retrofit is in place before feature work.
+
+### Scope
+- Monorepo scaffold (`apps/api`, `apps/web`), lint/format/typecheck, pre-commit hooks.
+- Docker Compose: Postgres 16 + pgvector, Redis 7, MinIO, Mailpit.
+- Config via `pydantic-settings`; `.env.example`; secrets excluded from git.
+- DB engine, session management, Alembic baseline, seed script.
+- Auth skeleton: users table, signup/login, JWT access + rotating refresh, password hashing.
+- React shell: routing, layout, QueryClient/Auth providers, design tokens, login/signup pages.
+- API conventions: error envelope, request id, pagination helper, health/readiness endpoints.
+- Observability baseline: structured logs, OpenTelemetry traces, Sentry, Prometheus metrics endpoint.
+- CI/CD: PR checks (ruff, mypy, pytest, eslint, tsc, vitest, build), Docker images, staging deploy.
+- Feature flags + environment matrix; backup job skeleton.
+
+### Deliverables
+- `docker compose up` runs API, web, DB, Redis, MinIO.
+- `GET /healthz` / `GET /readyz`.
+- Signup → login → `GET /users/me` works against staging.
+- CI green on a PR; image promoted to staging via pipeline.
+- ADRs recorded for stack/job-queue/vector-store decisions.
+
+### Exit criteria
+- [ ] New developer can run the stack from README alone.
+- [ ] Auth flow covered by integration tests; tokens rotate and revoke correctly.
+- [ ] A failure in staging is visible in logs, traces, and Sentry.
+- [ ] No secrets in the repo (`git grep` + secret scan clean).
+
+### Risks
+- Over-investing in platform polish → time-box; only what Phase 1 needs.
+
+---
+
+## Phase 1 — End-to-end MVP (vertical slice)
+
+**Goal:** prove the core value chain with real data and real jobs.
+
+### Scope
+**Backend**
+- Resume upload (S3, validation), async parse with LLM structured output, embeddings.
+- Profile + preferences CRUD; parsed-resume corrections.
+- Job ingestion adapters for 2–3 permitted sources across **India and international**; normalization + dedupe; scheduled sync.
+- Region model (`india | international | remote_global`), country/remote/employment filters.
+- Postgres full-text job search/filter + cursor pagination.
+- Matching pipeline: hard filters → hybrid recall → deterministic scoring → LLM rerank → persist top 50.
+- Tailored resume generation: prompt, JSON schema, factuality validation, Jinja2 HTML → PDF, S3.
+- Applications: apply assist record + status pipeline.
+- Notifications: Redis pub/sub → SSE; in-app notification persistence.
+- ARQ workers in three queues; retries, idempotency, `task_runs`.
+- Basic quotas and rate limits.
+
+**Frontend**
+- Onboarding wizard: upload → parse progress → confirm profile → preferences.
+- Task center with live progress.
+- Match list with score breakdown and explanations; job detail.
+- Generation request → preview/diff → download.
+- Apply assist modal + application tracker.
+- Auth pages, settings, empty/error/loading states.
+
+**Ops**
+- Golden-set eval for parsing and scoring; CI job for evals.
+- Dashboards: API, queue, task failures, LLM cost.
+- Runbooks: provider outage, queue backlog, parse failures.
+
+### Deliverables
+- A tester can sign up, upload a PDF, see parsed profile, get ≥ 20 ranked matches, generate a tailored PDF, and record an application — without manual DB intervention.
+- Match run emits progress events visible in the UI.
+- Failed parse/generation produces an actionable error and retry.
+
+### Exit criteria
+- [ ] Parse accuracy ≥ 90% on golden set; zero fabricated facts in generated resumes (validator gate).
+- [ ] Match run for 100 jobs p95 < 2 min; generation p95 < 90 s.
+- [ ] Read API p95 < 300 ms; upload returns `202` < 500 ms.
+- [ ] Task success rate ≥ 99% in staging over a sustained run.
+- [ ] End-to-end Playwright test passes in CI.
+- [ ] Cost per completed journey measured and within the agreed budget.
+
+### Explicitly out of scope
+Cover letters, saved-search alerts, browser automation, account creation, memory, resume styles beyond one template, billing, multi-language.
+
+---
+
+## Phase 2 — Agentic automation & trust
+
+**Goal:** deliver the one-click experience — select all/selected, tailored resumes, automatic apply on approved portals — while proving the no-fabrication and tenant-isolation guarantees.
+
+### Scope
+
+**Agent & matching**
+- Bounded matching agent with tool-only data access and evidence-cited rationale.
+- Hybrid retrieval tuning: BM25 + vector fusion, configurable per-signal weights.
+- Missing-skill aggregation and skill-gap view.
+- Agent run/step audit trail; clarification requests instead of guessing.
+
+**Batch generation & apply**
+- Batch creation for selected/all with server-resolved snapshot and preflight (exclusions, portals, consent, estimated cost).
+- Per-item stage machine and SSE progress; pause/resume/cancel/retry.
+- Tailored resume generated and validated per item; cover letter optional.
+- Browser apply agent on an allowlist of 1–3 ATS portals (dry-run first, then pilot).
+- Deterministic form filling from verified facts; LLM only for free-text answers.
+- Per-portal consent; optional account creation; OTP/CAPTCHA/ToS human handoff via managed live view.
+- Apply evidence (screenshots, confirmation hash); duplicate-submission prevention.
+- Per-domain serialization and per-adapter rate caps.
+
+**Memory & trust**
+- Verified fact store with provenance/version/confirmation; answer bank; preference learning.
+- Memory UI: view/edit/confirm/forget/export; learning can be disabled.
+- Postgres RLS + per-user vector namespaces; IDOR tests.
+- Adversarial claim/factuality eval gate in CI (unsupported claims = 0).
+
+**Product**
+- Resume styles/templates + version history + diff improvements.
+- Saved searches + scheduled new-match alerts + email digests.
+- Notification preferences, quiet hours, unsubscribe compliance.
+- Application timeline, notes, follow-up reminders.
+- LLM/browser cost governance: caching, model tiering, quotas, batch budgets, spend alerts.
+- Admin: source health, adapter health/allowlist, task/DLQ replay, LLM usage, consents/audit, flags.
+- Product analytics funnel + consent.
+
+### Deliverables
+- A user selects 10 jobs, sees preflight, clicks Start, watches per-job stages, and gets submitted applications on pilot ATS portals — with handoffs only for OTP/CAPTCHA/ToS.
+- Every generated resume passes claim validation; failures produce no downloadable document.
+- Match precision@10 measured; weights tuned from feedback.
+- Per-user LLM + browser cost dashboard; batch budget cap enforced.
+- Alerts deliver only above threshold, deduped; resume diff shipped.
+- Admin can disable an adapter instantly and replay a failed item.
+
+### Exit criteria
+- [ ] One-click batch completes on pilot ATS with ≥ 70% items submitted (excluding handoffs).
+- [ ] Unsupported claims in shipped content = 0 on adversarial evals.
+- [ ] Duplicate submissions = 0 across the pilot.
+- [ ] No navigation outside the adapter allowlist in security tests.
+- [ ] Cross-user access tests return 404 and raise an audit event.
+- [ ] Precision@10 ≥ agreed target (e.g., 0.6) on labeled evaluation.
+- [ ] Cost per applied job within plan budget; no unbounded spend path.
+- [ ] Admin can replay a dead task and disable a degraded adapter without engineering help.
+- [ ] No regression in Phase 1 SLOs.
+
+### Explicitly out of scope
+Unattended/scheduled apply, portals outside the allowlist, billing, browser extension, employer portal.
+
+---
+
+## Phase 3 — Scale & reliability
+
+**Goal:** handle 10× launch load, scale browser automation safely, and operate predictably with privacy compliance.
+
+### Scope
+- Load testing (k6) for read endpoints, upload batches, batch fan-out, and browser-worker throughput.
+- PgBouncer, read replica for search/reads, query-plan review, index tuning.
+- Partition `matches`, `llm_calls`, `task_runs`, `batch_items`; archive old jobs; retention jobs.
+- Worker autoscaling by queue depth; dedicated ingestion workers; per-source throttles.
+- **Dedicated browser pool autoscaling**, per-domain concurrency limits, batch caps, session cleanup.
+- Adapter canaries, drift detection, per-adapter health metrics, fast rollback.
+- Incremental matching for new jobs; batch embedding backfills.
+- `VectorStore` abstraction validated; optional Qdrant migration benchmark.
+- HA: multi-AZ DB, Redis failover, rolling deploys, health-gated rollouts.
+- Backup/restore drills; documented RPO/RTO; S3 lifecycle/versioning.
+- GDPR/DPDP export/delete end-to-end (DB, Redis, S3, vault); audit-log retention; retention policy enforcement.
+- Security hardening: pen-test checklist, authz/IDOR suite, dependency/SAST gates, WAF/rate limits.
+- SLOs + error budgets + on-call alerts and runbooks.
+
+### Deliverables
+- Load test report at target concurrency with p95/p99 and queue/browser metrics.
+- Failover drill record (DB, Redis, worker/browser loss).
+- Restore-from-backup drill within RTO.
+- Deletion request verified across DB, Redis, S3, and vault.
+
+### Exit criteria
+- [ ] 10× launch traffic sustained with SLOs met.
+- [ ] Queue age stays below threshold under ingestion/batch storms; DLQ drained.
+- [ ] DB failover causes < 60 s of elevated errors; no data loss beyond RPO.
+- [ ] Browser pool failure is isolated; in-flight attempts retry idempotently, no duplicates.
+- [ ] Export/delete complete within policy window; audit trail intact.
+- [ ] Pen-test criticals/highs resolved.
+
+---
+
+## Phase 4 — Ecosystem & unattended automation
+
+**Goal:** expand from user-initiated batches to standing automation and monetization, without relaxing safety.
+
+### Scope
+- **Scheduled unattended apply** on approved portals with standing consent, hard caps, budget ceiling, and an always-visible kill switch.
+- Additional ATS adapters after per-site legal/ToS review; partner APIs for major boards (no scraping).
+- Browser extension: capture jobs from any site, one-click tailor/apply assist.
+- Billing/subscriptions: plans, quotas, invoices, webhooks; entitlement checks (meter browser automation separately).
+- Optional employer/recruiter portal: post jobs, view applications (only with user consent).
+- Mobile PWA polish, offline-friendly tracker, push notifications.
+- Referral/affiliate tracking for job sources.
+
+### Deliverables
+- Unattended apply on N approved sites with measured success/failure and pause-on-anomaly.
+- Extension published (store review) and instrumented.
+- Paid plan with enforced quotas and billing webhooks tested.
+
+### Exit criteria
+- [ ] Unattended apply only submits pre-consented content; zero unapproved submissions in audit.
+- [ ] Adapter failure rate below threshold; kill switch verified per adapter and globally.
+- [ ] Billing webhooks idempotent; entitlement changes reflected within one request.
+- [ ] Extension passes security review; no credential leakage.
+
+---
+
+## Phase 5 — Intelligence
+
+**Goal:** move from tooling to a career copilot.
+
+### Scope
+- Agentic job search: multi-step plan, source expansion, weekly strategy, progress reports.
+- Interview preparation: role-specific question sets, STAR story generation from real experience, mock feedback.
+- Salary insights: market ranges from aggregated postings (with provenance).
+- Skill roadmap: aggregate missing skills across top matches → learning plan with resources.
+- Application outcome analytics: which resume variants/styles convert.
+- Recruiter-side matching (opt-in) and referral workflows.
+- Multi-language resumes and job translation (with factuality preservation).
+
+### Exit criteria
+- [ ] Agent actions are observable, bounded, and reversible; cost per run capped.
+- [ ] Interview prep content validated for factuality against the master profile.
+- [ ] Salary insights show sample size and source; no misleading precision.
+- [ ] Measurable lift in activation/retention in a controlled experiment.
+
+---
+
+## 2. Workstreams (parallel within a phase)
+
+| Workstream | Phase 0 | Phase 1 | Phase 2 | Phase 3 |
+|---|---|---|---|---|
+| Platform/DevOps | repo, CI, compose, observability | workers, queues, dashboards | admin, flags, cost alerts | HA, autoscaling, DR |
+| Identity/Profile | auth skeleton | profile, preferences, edits | RLS, IDOR tests, security hardening | export/delete |
+| Resume/AI | eval harness skeleton | upload, parse, embeddings | prompts/evals, cover letters, claim gate | batch/caching |
+| Jobs | source research | ingest India + international, search | freshness, health, region normalization | incremental, scale |
+| Matching | scoring spike | deterministic + LLM rerank | agentic tools, cited evidence, feedback | incremental/offline |
+| Generation | template spike | tailored resume + PDF | styles, diff, letters, batch gen | render scaling |
+| Agent/Portals | feasibility spike, allowlist research | — | adapters, browser workers, handoff, vault | pool scaling, canaries |
+| Batch | — | — | orchestrator, stage machine, preflight | fan-out scale, budgets |
+| Memory | — | — | facts, answers, preference learning, controls | retention/export |
+| Applications | — | apply assist, tracker | batch auto-apply, timeline, reminders | retention |
+| Frontend | shell, auth pages | onboarding, matches, generations | batch control room, memory, portals, admin | perf/a11y |
+| Data/Compliance | — | retention draft | consent, analytics, isolation | GDPR, pen test, vault purge |
+
+## 3. Dependency order (critical path)
+
+```
+Repo/CI ─► Auth ─► Resume upload ─► Parse ─► Verified facts ─► Embedding
+                                                       │
+Jobs ingestion ─► Normalize/dedupe ─► Index ───────────┤
+                                                       ▼
+                                          Matching agent ─► Match list + evidence
+                                                       │
+                              ┌────────────────────────┴─────────────────────┐
+                              ▼                                              ▼
+                    Tailored resume ─► Validate ─► PDF              Portal adapters + vault
+                              │                                              │
+                              └──────────────► Batch orchestrator ◄──────────┘
+                                                       │
+                                        Generate item ─► Apply item ─► Submit
+                                                       │
+                                            Handoff (OTP/CAPTCHA/ToS) ─► User
+                                                       │
+                                                 Tracker + progress
+```
+
+Build **SSE progress**, **claim validation**, **RLS**, and **vault** alongside the first batch feature — they are prerequisites, not follow-ups.
+
+Do **not** start unattended/scheduled automation, billing, or the employer portal before Phase 3 reliability work is done — they multiply support and compliance load.
+
+## 4. Feature → phase matrix
+
+| Feature group | 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| Auth & sessions | skeleton | ✅ | RLS/harden | export/delete | — | — |
+| Resume upload/parse | harness | ✅ | evals | cache/batch | — | — |
+| Profile & preferences | — | ✅ | — | — | — | — |
+| Job ingestion (India + international) | research | ✅ | normalize/health | incremental | more sources | — |
+| Search, region & filters | — | ✅ | tune | scale | — | — |
+| Matching (deterministic + LLM) | spike | ✅ | agent + evidence | incremental | — | — |
+| Tailored resume + PDF | spike | ✅ | styles/diff | — | — | — |
+| Cover letter | — | — | ✅ | — | — | — |
+| Batch generation | — | — | ✅ | scale | — | — |
+| Batch apply (one-click) | feasibility | — | ✅ pilot (1–3 ATS) | broader adapters | unattended | — |
+| Account creation + handoff | research | — | ✅ consented | harden | broader | — |
+| Memory (facts/answers/preferences) | — | — | ✅ | retention/export | — | — |
+| Apply assist + tracker | — | ✅ | batch + timeline | reminders | — | — |
+| SSE + notifications | — | ✅ | batch/handoff events | — | push | — |
+| Saved searches + alerts | — | — | ✅ | — | — | — |
+| Admin console | — | basic | ✅ adapters/consents | scale | — | — |
+| Quotas/billing | — | basic limits | cost controls | — | ✅ | — |
+| Observability | ✅ | dashboards | browser/adapter cost | SLOs/on-call | — | — |
+| Security/GDPR | baseline | authz tests | RLS/vault/claim gate | pen test/export | — | — |
+| Intelligence features | — | — | skill gaps | — | — | ✅ |
+
+## 5. Definition of Ready (per feature)
+
+- Acceptance criteria written and testable.
+- API contract agreed (request/response/errors) and added to OpenAPI.
+- Data model changes reviewed (migration + rollback).
+- Async behavior defined (task name, queue, retry, idempotency, events).
+- Failure UX defined (what the user sees and can do).
+- Observability plan (logs/metrics/traces) and test plan.
+
+## 6. Definition of Done (per phase)
+
+- All P0 features for the phase meet acceptance criteria and are tested.
+- CI green: lint, types, unit, integration, E2E for the golden path.
+- Migrations up/down verified; seed data works.
+- Dashboards and alerts cover new components.
+- Docs updated (API, LLD, FEATURES) and reviewed.
+- Security checklist passed (authz, input validation, secrets, rate limits).
+- Rollback/revert plan documented; feature flag (if risky) verified.
+- Product demo script executed successfully on staging.
+
+## 7. Demo scripts (gate evidence)
+
+**Phase 1 demo:** new account → upload PDF → live parse progress → edit a field → preferences (India/International) → live match progress → sort by fit → open a 90%+ job → tailor → preview diff → download PDF → apply assist → tracker shows submitted.
+
+**Phase 2 demo:** filter matches ≥ 80% → select all → preflight shows counts, portals, consent, cost → Start → per-job stages stream live → one item pauses for OTP → user completes handoff → submissions recorded with evidence → duplicate attempt skipped → memory page shows a newly learned answer with provenance → admin disables a degraded adapter → eval gate reports zero unsupported claims.
+
+**Phase 3 demo:** run k6 at 10× → dashboards stay within SLO → kill a browser worker mid-attempt → attempt retries idempotently with no duplicate submission → DB failover → app recovers → delete account → verify purge across DB, Redis, S3, and vault.
+
+**Phase 4 demo:** schedule unattended apply on approved portals → standing consent + kill switch → submission → audit entry; catalog job via extension → tailor → track; subscribe to paid plan → quota enforced.
+
+## 8. Cross-phase guardrails
+
+- **No unattended submission** until Phase 4 exit criteria are met. Phase 2 auto-apply is always user-initiated, per-portal consented, and visible in the batch UI.
+- **No fabricated content** — claim validation fails closed; unsupported claims are a release blocker.
+- **No CAPTCHA bypass, no ToS acceptance by the agent, no automation on portals that prohibit it.** Human handoff only.
+- **No new portal adapter** without a documented ToS/legal review, a version, a dry-run canary, and a kill switch.
+- **No new job source** without a terms-of-service review and a disable flag.
+- **No prompt change** merged without running the eval suite, including adversarial claim tests.
+- **No schema change** without a reversible migration and backfill plan; RLS policies ship with the table.
+- **No cross-user data access path** — repositories set `app.user_id`; vector queries filter by `user_id`.
+- **No PII, credentials, OTPs, or session cookies in logs**; redact at the logging boundary.
+- **Every apply attempt** is idempotent, evidence-recorded, and observable before it ships.

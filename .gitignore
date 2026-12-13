@@ -1,0 +1,280 @@
+# ---------------------------------------------------------------------------
+# Secrets — never commit credentials of any kind
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+secrets/
+secret/
+credentials.json
+credentials*.json
+service-account*.json
+serviceAccount*.json
+config/secrets.*
+id_rsa*
+id_ed25519*
+*.secret
+*.secrets
+
+# Cloud / provider credential directories
+.aws/
+.gcloud/
+.azure/
+.kube/
+kubeconfig
+kubeconfig.*
+
+# Local env overrides
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+docker-compose.override.yml
+docker-compose.local.yml
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+ENV/
+.python-version
+.pip/
+pip-wheel-metadata/
+.uv/
+.uv-cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+coverage/
+.pytest_cache/
+.mypy_cache/
+.dmypy.json
+.ruff_cache/
+.benchmarks/
+.hypothesis/
+*.pyo
+*.pyd
+
+# ---------------------------------------------------------------------------
+# Node / frontend
+# ---------------------------------------------------------------------------
+node_modules/
+.pnpm-store/
+.yarn/
+.yarn-cache/
+.npm/
+dist/
+dist-ssr/
+build/
+.vite/
+.turbo/
+.next/
+.nuxt/
+.output/
+coverage/
+*.tsbuildinfo
+.eslintcache
+.stylelintcache
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+.storybook-out/
+
+# Test artifacts
+playwright-report/
+blob-report/
+test-results/
+.nyc_output/
+cypress/screenshots/
+cypress/videos/
+cypress/downloads/
+
+# ---------------------------------------------------------------------------
+# Databases / local data
+# ---------------------------------------------------------------------------
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.dump
+*.dmp
+pgdata/
+postgres-data/
+mysql-data/
+redis-data/
+mongo-data/
+data/
+/data/
+*.sql.gz
+
+# Object storage / uploaded files / generated documents (local MinIO etc.)
+storage/
+storage-data/
+minio-data/
+uploads/
+upload/
+media/
+pdfs/
+generated/
+tmp/
+temp/
+scratchpad/
+
+# ---------------------------------------------------------------------------
+# Logs & runtime
+# ---------------------------------------------------------------------------
+logs/
+log/
+*.log
+*.pid
+*.pid.lock
+*.seed
+*.sock
+.cache/
+.caches/
+run/
+
+# ---------------------------------------------------------------------------
+# Infrastructure / IaC state (may contain secrets and account IDs)
+# ---------------------------------------------------------------------------
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+!.tfvars.example
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Kubernetes / Helm local values that may hold secrets
+k8s/secrets/
+k8s/**/*secret*.yaml
+k8s/**/*secret*.yml
+helm/**/values.local.yaml
+helm/**/secrets.yaml
+
+# ---------------------------------------------------------------------------
+# Agent / tooling local state (keep .commandcode/taste, ignore local settings)
+# ---------------------------------------------------------------------------
+.commandcode/settings.json
+.commandcode/sessions/
+.commandcode/cache/
+.commandcode/logs/
+.commandcode/plans/
+.claude/
+.cursor/
+.aider*
+.continue/
+.codeium/
+
+# ---------------------------------------------------------------------------
+# Backups, swaps, patches
+# ---------------------------------------------------------------------------
+*.bak
+*.backup
+*.orig
+*.rej
+*.patience
+*~
+.history/
+.sass-cache/
+*.swp
+*.swo
+*.tmp
+
+# ---------------------------------------------------------------------------
+# OS / editor
+# ---------------------------------------------------------------------------
+.DS_Store
+.DS_Store?
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+.idea/
+*.iml
+*.ipr
+*.iws
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.code-workspace
+*.sublime-workspace
+*.sublime-project
+
+# ---------------------------------------------------------------------------
+# Browser automation artifacts / portal sessions (may hold credentials or PII)
+# ---------------------------------------------------------------------------
+playwright/.auth/
+.playwright/
+.auth/
+auth-state.json
+storage-state.json
+user-data-dir/
+/browser-data/
+/browser-profiles/
+*.har
+/recordings/
+/agent-evidence/
+/evidence/
+/vault-data/
+
+# Local vault / KMS material
+vault-token
+vault-token.json
+*.kms
+local-kms/
+vault_local_key*
+
+# ---------------------------------------------------------------------------
+# Notebooks
+# ---------------------------------------------------------------------------
+.ipynb_checkpoints/
+*.nbconvert.ipynb
+
+# ---------------------------------------------------------------------------
+# Misc build/tool output
+# ---------------------------------------------------------------------------
+*.min.js.map
+*.min.css.map
+.cache-loader/
+.docusaurus/
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json

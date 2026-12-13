@@ -1,0 +1,517 @@
+# API Specification — MyJobPortal v1
+
+Base URL: `/api/v1` · Content type: `application/json` (except uploads/SSE) · Auth: `Authorization: Bearer <access_token>`
+
+## 1. Conventions
+
+- **IDs** are UUID strings. Timestamps are ISO-8601 UTC.
+- **Pagination**: cursor-based.
+  - Request: `?limit=20&cursor=<opaque>`
+  - Response: `{"items": [...], "next_cursor": "...", "has_more": true}`
+  - `limit` default 20, max 100.
+- **Async operations** return `202` with `{ "task_id": "...", "resource_id": "...", "status": "queued" }`.
+- **Idempotency**: mutating endpoints accept `Idempotency-Key` header (UUID). Replays within 24h return the original result.
+- **Errors**: `{"error": {"code": "...", "message": "...", "details": {}, "request_id": "..."}}`
+- **Rate limits**: response headers `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`; `429` includes `Retry-After`.
+- **Versioning**: URL-based (`/v1`). Breaking changes → `/v2`; additive fields are non-breaking.
+
+### 1.1 Status codes
+
+| Code | Meaning |
+|---|---|
+| 200 | OK |
+| 201 | Created |
+| 202 | Accepted (async task) |
+| 204 | No content |
+| 400 | Malformed request |
+| 401 | Missing/invalid token |
+| 402 | Quota exceeded / payment required |
+| 403 | Forbidden (ownership/role) |
+| 404 | Not found (also used to hide other users' resources) |
+| 409 | Conflict / invalid state transition |
+| 413 | Payload too large |
+| 422 | Validation error |
+| 429 | Rate limited |
+| 503 | Dependency unavailable |
+
+### 1.2 Error codes
+
+`VALIDATION_ERROR`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `INVALID_STATE`, `RATE_LIMITED`, `QUOTA_EXCEEDED`, `UNSUPPORTED_FILE`, `FILE_TOO_LARGE`, `TASK_FAILED`, `UPSTREAM_UNAVAILABLE`, `OUT_OF_SCOPE`.
+
+## 2. Auth
+
+### POST `/auth/signup`
+```json
+{ "email": "a@b.com", "password": "min10chars", "full_name": "Priya S" }
+```
+`201` → `{ "user": {...}, "access_token": "...", "refresh_token": "...", "expires_in": 900 }`
+Errors: `409` email exists; `422` weak password. Sends verification email.
+
+### POST `/auth/login`
+```json
+{ "email": "a@b.com", "password": "..." }
+```
+`200` → token pair (same shape). `401` generic "invalid credentials".
+
+### POST `/auth/refresh`
+```json
+{ "refresh_token": "..." }
+```
+`200` → new token pair (old refresh revoked). `401` if revoked/expired/reused (reuse revokes family).
+
+### POST `/auth/logout`
+Body: `{ "refresh_token": "..." }` → `204`.
+
+### POST `/auth/verify-email`
+`{ "token": "..." }` → `204`.
+
+### POST `/auth/password/forgot`
+`{ "email": "..." }` → `202` always (no account enumeration).
+
+### POST `/auth/password/reset`
+`{ "token": "...", "new_password": "..." }` → `204`.
+
+## 3. Users & profile
+
+### GET `/users/me`
+```json
+{
+  "id": "...", "email": "...", "full_name": "...", "role": "user",
+  "email_verified": true, "created_at": "...",
+  "profile": {
+    "headline": "Backend Engineer", "summary": "...", "location": "Berlin, DE",
+    "years_experience": 6.0,
+    "desired_titles": ["Backend Engineer"],
+    "desired_locations": ["Berlin", "Remote"],
+    "remote_pref": "remote", "min_salary": 80000, "salary_currency": "EUR",
+    "employment_types": ["full_time"], "skills": [{"name": "Python", "level": "expert"}],
+    "links": {"linkedin": "..."}, "excluded_companies": [], "preferences": {}
+  }
+}
+```
+
+### PATCH `/users/me`
+Partial update of `full_name`; profile fields go to `/users/me/profile`.
+
+### PATCH `/users/me/profile`
+Accepts any subset of profile fields. `200` → full profile. Triggers debounced rematch.
+
+### GET `/users/me/export` → `202 { task_id }`
+Produces a ZIP (profile, resumes, applications, events) → notification + signed URL when ready.
+
+### DELETE `/users/me`
+`202` → soft-delete now, hard purge after retention window. Requires `{ "confirm": "DELETE" }`.
+
+## 4. Resumes
+
+### POST `/resumes`
+`multipart/form-data`: `file` (PDF/DOCX, ≤10 MB), optional `title`.
+`202`:
+```json
+{ "resume_id": "...", "task_id": "...", "status": "queued" }
+```
+
+### GET `/resumes?kind=master|tailored&limit=20&cursor=`
+List with `{id, title, kind, parse_status, version, created_at}`.
+
+### GET `/resumes/{id}`
+```json
+{
+  "id": "...", "kind": "master", "title": "Priya_CV.pdf",
+  "parse_status": "parsed", "parsed": { "...ParsedResume..." },
+  "confidence": {"overall": 0.93}, "version": 3, "created_at": "..."
+}
+```
+
+### PATCH `/resumes/{id}`
+User corrections to structured content (partial merge into `parsed_json`). `200` → resume. Re-embeds and rematches.
+
+### DELETE `/resumes/{id}` → `204` (blocks deleting the only master while active applications reference it; returns `409`).
+
+### GET `/resumes/{id}/download` → `{ "url": "...", "expires_in": 900 }`
+
+## 5. Jobs
+
+### GET `/jobs`
+Query params:
+`q`, `region` (`india|international|remote_global|both`), `location`, `country`, `remote_type`, `employment_type`, `seniority`, `salary_min`, `salary_currency`, `posted_within_days`, `skills` (repeatable), `visa_sponsorship` (boolean), `work_authorization`, `language`, `sort=relevance|recent|salary`, `limit`, `cursor`.
+
+`200`:
+```json
+{
+  "items": [{
+    "id": "...", "title": "Senior Backend Engineer",
+    "company": {"id": "...", "name": "Acme", "logo_url": "..."},
+    "location": "Berlin, DE", "remote_type": "hybrid",
+    "employment_type": "full_time", "seniority": "senior",
+    "salary": {"min": 80000, "max": 100000, "currency": "EUR", "period": "year"},
+    "posted_at": "...", "tags": ["python", "fastapi"], "is_saved": false
+  }],
+  "next_cursor": "...", "has_more": true
+}
+```
+
+### GET `/jobs/{id}`
+Job detail incl. sanitized `description_html`, `apply_url`, `source`, `first_seen_at`, and (if a match exists) `match` summary.
+
+### POST `/jobs/{id}/save` → `204`
+### DELETE `/jobs/{id}/save` → `204`
+### POST `/jobs/{id}/dismiss` → `204`
+### GET `/jobs/saved` → paginated saved jobs
+
+## 6. Matches
+
+### GET `/matches`
+Params: `min_score` (0–100), `status`, `sort=score|recent`, `limit`, `cursor`.
+
+```json
+{
+  "items": [{
+    "id": "...", "score": 92.4,
+    "score_breakdown": {
+      "semantic": 95, "skills": 88, "experience": 100,
+      "location": 100, "seniority": 100, "recency": 90, "llm": 94
+    },
+    "job": { "...JobCard..." },
+    "missing_skills": ["kafka"],
+    "rationale": {
+      "summary": "Strong backend fit; 8/9 required skills.",
+      "strengths": ["Python", "FastAPI", "Postgres"],
+      "concerns": ["No Kafka experience"]
+    },
+    "status": "new", "created_at": "..."
+  }],
+  "next_cursor": "...", "has_more": true
+}
+```
+
+### GET `/matches/{id}` → full detail with job + breakdown + rationale.
+
+### POST `/matches/run`
+Body: `{ "resume_id": "...", "filters": {...}? }` → `202 { task_id }`. Debounced: returns existing running task if one exists.
+
+### POST `/matches/{id}/feedback`
+Body: `{ "action": "viewed|saved|dismissed|applied", "reason": "optional" }` → `204`.
+
+## 7. Generations (tailored resume / cover letter)
+
+### POST `/generations`
+```json
+{ "job_id": "...", "resume_id": "...", "type": "tailored_resume", "style": "classic" }
+```
+`202`:
+```json
+{ "generation_id": "...", "task_id": "...", "status": "queued" }
+```
+`402`/`403` if quota exhausted. `409` if a succeeded generation with identical idempotency already exists → returns that `generation_id`.
+
+### GET `/generations/{id}`
+```json
+{
+  "id": "...", "type": "tailored_resume", "status": "succeeded",
+  "job_id": "...", "resume_id": "...",
+  "result": { "...TailoredResume JSON..." },
+  "validation": {"passed": true, "violations": []},
+  "pdf_available": true,
+  "prompt_version": "tailor-v3", "model": "...",
+  "created_at": "...", "completed_at": "..."
+}
+```
+Status values: `queued|running|succeeded|failed`; `failed` includes `error.code` and user-safe message.
+
+### GET `/generations/{id}/download` → `{ "url": "...", "expires_in": 900 }`
+
+### GET `/generations/{id}/diff` → `{ "sections": [{ "name": "experience", "changes": [...] }] }`
+
+### GET `/generations?job_id=&type=&limit=&cursor=` → history/versions.
+
+### POST `/generations/{id}/retry` → `202` (only if `failed`; new task, same idempotency key).
+
+## 8. Applications
+
+### POST `/applications`
+```json
+{ "job_id": "...", "resume_id": "...", "generation_id": "...", "method": "assisted", "notes": "" }
+```
+`201` → application (`status: "submitted"` when method=manual/assisted and confirmation included; `draft` otherwise). Batch-driven applications are created by the orchestrator and returned with `batch_id` / `apply_attempt_id`.
+
+### GET `/applications?status=&limit=&cursor=`
+Items include job card, resume title, status, `applied_at`, `next_action_at`.
+
+### GET `/applications/{id}` → detail + `generation` + `job`.
+
+### PATCH `/applications/{id}`
+```json
+{ "status": "interview", "note": "Phone screen scheduled", "next_action_at": "..." }
+```
+Validates transitions. `409 INVALID_STATE` on illegal moves.
+
+### GET `/applications/{id}/events` → timeline (append-only):
+```json
+{ "items": [{ "id": 12, "type": "status_changed", "payload": {"from":"submitted","to":"interview"}, "created_at": "..." }] }
+```
+
+### POST `/applications/{id}/followup`
+`{ "next_action_at": "2026-01-05T09:00:00Z" }` → `204`.
+
+## 9. Batches (one-click apply)
+
+### POST `/batches`
+Creates a **draft** batch and returns the preflight summary. Nothing is generated or submitted until `start`.
+
+Selected jobs:
+```json
+{
+  "resume_id": "...",
+  "selection": { "mode": "selected", "job_ids": ["...", "..."] },
+  "options": { "style": "classic", "cover_letter": true, "auto_create_accounts": false }
+}
+```
+Select all (resolved server-side against current matches):
+```json
+{
+  "resume_id": "...",
+  "selection": {
+    "mode": "all",
+    "filters": { "min_score": 80, "region": "both", "remote_type": ["remote", "hybrid"] },
+    "limit": 25
+  },
+  "options": { "style": "classic", "cover_letter": true, "auto_create_accounts": false }
+}
+```
+`201`:
+```json
+{
+  "id": "...", "status": "draft", "total": 18,
+  "excluded": { "expired": 2, "already_applied": 3, "dismissed": 1, "over_limit": 0 },
+  "portals": ["greenhouse.io", "lever.co"],
+  "consents_required": ["lever.co"],
+  "estimated_cost_usd": 0.42
+}
+```
+`409` if no eligible jobs remain; `402` if quota is insufficient.
+
+### POST `/batches/{id}/start`
+Body: `{ "confirm": true }`. Requires recorded consent for every portal where an account will be created or automation will run. `202` → starts execution. Starting is the user's authorizing action.
+
+### GET `/batches/{id}`
+```json
+{
+  "id": "...", "status": "running",
+  "counts": { "total": 18, "queued": 4, "running": 2, "succeeded": 9, "failed": 1, "skipped": 1, "awaiting_user": 1 },
+  "estimated_cost_usd": 0.42, "actual_cost_usd": 0.21,
+  "created_at": "...", "started_at": "...", "finished_at": null
+}
+```
+
+### GET `/batches/{id}/items?stage=&limit=&cursor=`
+```json
+{
+  "items": [{
+    "id": "...", "job": { "id": "...", "title": "...", "company": { "name": "..." } },
+    "stage": "awaiting_user", "message": "Waiting for the verification code",
+    "attempts": 1, "error": null,
+    "generation_id": "...", "application_id": null,
+    "updated_at": "..."
+  }],
+  "next_cursor": "...", "has_more": false
+}
+```
+Stages: `queued | generating_resume | validating | rendering | preparing | authenticating | filling | awaiting_user | submitting | submitted | failed | skipped | cancelled`.
+
+### POST `/batches/{id}/pause` / `resume` / `cancel`
+`202` → batch. Pause stops scheduling new items; cancel aborts queued items and safely stops in-flight ones.
+
+### POST `/batches/{id}/items/{item_id}/retry`
+`202` → item (only `failed` items; idempotent per attempt).
+
+### POST `/batches/{id}/items/{item_id}/handoff`
+Completes a human handoff. Values are forwarded to the browser worker and **never stored or logged**.
+```json
+{ "type": "otp", "value": "123456" }
+```
+```json
+{ "type": "tos_accepted" }
+```
+```json
+{ "type": "answer", "question_key": "...", "answer": "..." }
+```
+`202`; `409` if the item is not `awaiting_user`; `410` if the handoff expired.
+
+### GET `/batches/{id}/stream` (SSE)
+```
+event: batch.item_progress
+data: {"batch_id":"...","item_id":"...","job_id":"...","stage":"generating_resume","message":"Generating resume"}
+
+event: batch.handoff_required
+data: {"batch_id":"...","item_id":"...","reason":"otp","handoff_url":"..."}
+
+event: batch.progress
+data: {"batch_id":"...","counts":{"total":18,"queued":4,"running":2,"succeeded":9,"failed":1,"skipped":1,"awaiting_user":1}}
+
+event: batch.completed
+data: {"batch_id":"...","counts":{...},"failed_items":["..."]}
+```
+SSE is preferred; poll `GET /batches/{id}` and `/items` as fallback.
+
+## 10. Portals & consent
+
+### GET `/portals`
+```json
+{
+  "items": [{
+    "adapter_id": "...", "domain": "greenhouse.io", "name": "Greenhouse",
+    "status": "active",
+    "capabilities": ["apply", "create_account", "login", "guest_apply", "otp"],
+    "account": { "status": "not_connected" },
+    "consent_required": true
+  }]
+}
+```
+
+### POST `/portals/{adapter_id}/connect`
+```json
+{ "mode": "existing", "consent_version": "2026-01" }
+```
+`mode`: `existing` (user has an account) or `create` (agent may create one, requires `auto_create_accounts` consent). Returns `202` with `{ "connection_id": "...", "live_view_url": "...", "expires_at": "..." }` for completing login/verification. Credentials are never accepted by this endpoint; the user completes them in the isolated live view.
+
+### GET `/portals/accounts` → connected accounts with status (`active|needs_login|locked|revoked`) and last used.
+### DELETE `/portals/{adapter_id}` → `204`; revokes vault material and sessions.
+
+### POST `/consents`
+```json
+{ "scope": "portal_account", "adapter_id": "...", "version": "2026-01" }
+```
+`201` → consent record `{id, scope, adapter_id, granted, version, created_at}`. Scopes: `portal_account`, `auto_apply`, `memory_learning`, `data_processing`.
+
+### GET `/consents` → current consent state per scope/portal.
+
+## 11. Memory
+
+### GET `/memory/facts?kind=`
+Facts with provenance:
+```json
+{
+  "items": [{
+    "id": "...", "kind": "experience", "fact_key": "experience.0.company",
+    "value": "Acme", "source": "resume", "confidence": 0.97,
+    "confirmed_at": "...", "version": 2, "last_used_at": "..."
+  }]
+}
+```
+
+### POST `/memory/facts`
+Proposes a fact (`confirmed_at = null`). It is **not** used in generation until confirmed.
+
+### PATCH `/memory/facts/{id}` → updates value/source, increments version, resets confirmation.
+### POST `/memory/facts/{id}/confirm` → `200`; now eligible for generation.
+### DELETE `/memory/facts/{id}` → `204`; removes it and its embedding.
+
+### GET `/memory/answers?q=`
+Returns canonical answers, ranked by similarity to `q`.
+### POST `/memory/answers`
+```json
+{ "question_text": "Are you authorized to work in the EU?", "answer": "Yes", "answer_type": "boolean", "consent_to_reuse": true }
+```
+### PATCH/DELETE `/memory/answers/{id}`
+### GET `/memory/provenance/{entity}/{id}` → why the agent believes it (sources, confirmation, usage).
+### POST `/memory/forget`
+```json
+{ "entity": "fact", "id": "..." }
+```
+`204`; removes from retrieval immediately and schedules purge.
+### GET `/memory/export` → `202 { task_id }`; ZIP includes facts, answers, consents.
+
+## 12. Notifications & progress
+
+### GET `/notifications?unread_only=true&limit=20&cursor=`
+```json
+{ "items": [{ "id": "...", "type": "generation.succeeded", "title": "...", "body": "...", "payload": {...}, "read_at": null, "created_at": "..." }], "next_cursor": null, "has_more": false }
+```
+
+### POST `/notifications/read`
+`{ "ids": ["..."] }` → `204`. Empty `ids` = mark all.
+
+### GET `/notifications/preferences` / PATCH same
+Per-type email/in-app toggles; digest frequency.
+
+### GET `/notifications/stream` (SSE)
+Headers: `Accept: text/event-stream`. Optional `Last-Event-ID` for replay.
+
+```
+event: task.progress
+id: 1734-1
+data: {"task_id":"...","correlation_id":"...","stage":"scoring","percent":45}
+
+event: matches.ready
+id: 1734-2
+data: {"run_id":"...","count":37,"top_score":94}
+
+event: generation.succeeded
+id: 1734-3
+data: {"generation_id":"...","job_id":"...","pdf_available":true}
+
+event: batch.item_progress
+id: 1734-4
+data: {"batch_id":"...","item_id":"...","stage":"filling","message":"Filling application"}
+
+event: batch.handoff_required
+id: 1734-5
+data: {"batch_id":"...","item_id":"...","reason":"otp","handoff_url":"..."}
+
+event: batch.completed
+id: 1734-6
+data: {"batch_id":"...","counts":{...}}
+```
+Heartbeat comment every 20s. Auth via bearer header (EventSource polyfill) or a short-lived signed stream token (`GET /notifications/stream-token`).
+
+### GET `/tasks/{task_id}`
+Polling fallback:
+```json
+{ "id": "...", "name": "run_matching_agent", "status": "running", "progress": 45, "stage": "scoring", "error": null }
+```
+
+## 13. Admin (role=admin)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/admin/sources` | list + health |
+| PATCH | `/admin/sources/{id}` | enable/disable, update config |
+| POST | `/admin/sources/{id}/sync` | trigger ingest |
+| GET | `/admin/tasks?status=&task_name=` | task monitor |
+| POST | `/admin/tasks/{id}/replay` | requeue a dead task |
+| GET | `/admin/llm/usage?from=&to=&group_by=purpose|model|user` | cost/tokens |
+| GET | `/admin/adapters` / PATCH `/admin/adapters/{id}` | adapter health, enable/disable, version |
+| POST | `/admin/adapters/{id}/canary` | dry-run adapter check |
+| GET | `/admin/batches?status=` | batch monitor |
+| GET | `/admin/consents?user_id=` | consent audit |
+| GET | `/admin/users?q=` | lookup |
+| POST | `/admin/users/{id}/quota` | override quota |
+| GET | `/admin/flags` / PATCH | feature flags |
+
+All admin writes append to `audit_logs`. Reading user memories or resume content requires break-glass and is audited.
+
+## 14. Rate limits (defaults)
+
+| Endpoint group | Limit |
+|---|---|
+| `POST /auth/login` | 10/min per IP+email |
+| `POST /auth/signup` | 5/hour per IP |
+| `POST /resumes` | 10/hour per user |
+| `GET /jobs`, `/matches` | 60/min per user |
+| `POST /matches/run` | 6/hour per user |
+| `POST /generations` | per plan quota + 20/hour |
+| `POST /applications` | 100/day per user |
+| `POST /batches` | 10/day per user; max 25 items (hard cap 50) |
+| `POST /batches/{id}/start` | 10/day per user |
+| `POST /batches/{id}/items/{id}/handoff` | 20/hour per user |
+| `POST /portals/{id}/connect` | 5/hour per user |
+| Memory writes | 120/hour per user |
+| SSE connections | 3 concurrent per user |
+| Admin | 300/min per admin |
+
+Additional hard gates: one in-flight apply attempt per user per portal domain; per-adapter daily application caps; global batch budget ceiling.
+
+## 15. OpenAPI
+
+FastAPI auto-generates `GET /api/v1/openapi.json` and `/docs` (disabled in prod; served to internal tooling). Commit a generated client to `apps/web/src/lib/api-types.ts`; CI fails on schema drift.
