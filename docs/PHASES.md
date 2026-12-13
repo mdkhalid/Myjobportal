@@ -179,7 +179,8 @@ Unattended/scheduled apply, portals outside the allowlist, billing, browser exte
 - Generation still reads `parsed_json` (the Phase 1 path is unchanged); switching it to confirmed facts lands with the matching-agent slice, which must use `get_confirmed_facts` only.
 - `/memory/export` is currently a synchronous JSON download; the spec'd async ZIP (`202` + task) is deferred to the export/answers slice.
 - Postgres RLS (`SET LOCAL app.user_id`) is not yet enabled globally (F-MEM-05): repositories scope every query by `user_id` and cross-user access returns 404 (IDOR tests cover facts). Enabling RLS table-by-table ships with the session-scoping rollout.
-- Answer bank (F-MEM-02), preference learning (F-MEM-03), bounded matching agent, and batch generation/apply remain to be built in that order.
+- **Answer bank landed next** (F-MEM-02, migration `phase2_002`): canonical question keys are hashes of the normalized question; answers carry type, source, confirmation, reuse consent, version, `use_count`/`last_used_at`, and audit events. Reuse (`get_reusable_answer`, for handoff/form filling) requires confirmed + consented and matches by exact key or token similarity ≥ 0.6; embeddings stay null until an embedding provider exists.
+- Preference learning (F-MEM-03), bounded matching agent, and batch generation/apply remain to be built in that order.
 
 ---
 

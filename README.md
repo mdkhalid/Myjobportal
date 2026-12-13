@@ -96,7 +96,12 @@ pnpm build
   facts are eligible for generation/agent use (`get_confirmed_facts`);
   confirmed user edits win over later resume syncs (conflict event recorded);
   cross-user access returns 404.
-- Next in Phase 2: answer bank (F-MEM-02), then bounded matching agent and
-  batch generation.
+- [x] Answer bank (F-MEM-02, migration `phase2_002`): canonical questions
+  (normalized-question hash key) with confirmed answers, per-answer reuse
+  consent (only confirmed **and** consented answers are ever reused), usage
+  counts/last-used tracking, similarity-ranked search (`GET /memory/answers?q=`),
+  provenance, and forget/export support. Deterministic token similarity is
+  used until an embedding provider exists.
+- Next in Phase 2: bounded matching agent, then batch generation.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

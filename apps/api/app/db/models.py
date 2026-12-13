@@ -6,6 +6,7 @@ from datetime import datetime
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     JSON,
+    Boolean,
     DateTime,
     Enum,
     Float,
@@ -183,6 +184,9 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan"
     )
     memory_events: Mapped[list[MemoryEvent]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    answers: Mapped[list[ApplicationAnswer]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
 
@@ -683,8 +687,51 @@ class MemoryEvent(Base):
     user: Mapped[User] = relationship(back_populates="memory_events")
 
 
+class ApplicationAnswer(Base):
+    __tablename__ = "application_answers"
+    __table_args__ = (
+        UniqueConstraint("user_id", "question_key", name="uq_application_answers_user_question"),
+        Index("ix_application_answers_user_confirmed", "user_id", "confirmed_at"),
+    )
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    question_key: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    question_text: Mapped[str] = mapped_column(Text, nullable=False)
+    answer: Mapped[object] = mapped_column(JSON, nullable=False)
+    answer_type: Mapped[str] = mapped_column(String(32), nullable=False, default="text")
+    source: Mapped[MemorySource] = mapped_column(
+        Enum(
+            MemorySource,
+            name="memory_source",
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+        default=MemorySource.application_answer,
+    )
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    consent_to_reuse: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    version: Mapped[int] = mapped_column(nullable=False, default=1)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    use_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(1536), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="answers")
+
+
 __all__ = [
     "AppMethod",
+    "ApplicationAnswer",
     "AppStatus",
     "Application",
     "ApplicationEvent",

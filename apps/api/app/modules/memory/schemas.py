@@ -63,6 +63,43 @@ class MemoryEventOut(BaseModel):
     created_at: str | None = None
 
 
+class AnswerCreateRequest(BaseModel):
+    question_text: str = Field(min_length=1, max_length=2000)
+    answer: Any
+    answer_type: str = "text"
+    consent_to_reuse: bool = False
+    source: str = "application_answer"
+
+
+class AnswerPatchRequest(BaseModel):
+    answer: Any = None
+    answer_type: str | None = None
+    consent_to_reuse: bool | None = None
+    source: str | None = None
+
+
+class AnswerOut(BaseModel):
+    id: str
+    question_text: str
+    question_key: str
+    answer: Any
+    answer_type: str
+    source: str
+    consent_to_reuse: bool
+    confirmed_at: str | None = None
+    version: int
+    last_used_at: str | None = None
+    use_count: int
+    score: float | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+class AnswerListOut(BaseModel):
+    items: list[AnswerOut]
+
+
 class ProvenanceOut(BaseModel):
-    fact: FactOut
+    fact: FactOut | None = None
+    answer: AnswerOut | None = None
     history: list[MemoryEventOut]

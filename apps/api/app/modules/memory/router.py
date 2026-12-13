@@ -6,6 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import User
 from app.db.session import get_db
 from app.modules.memory.schemas import (
+    AnswerCreateRequest,
+    AnswerListOut,
+    AnswerOut,
+    AnswerPatchRequest,
     FactCreateRequest,
     FactListOut,
     FactOut,
@@ -16,14 +20,19 @@ from app.modules.memory.schemas import (
     SyncRequest,
 )
 from app.modules.memory.service import (
+    confirm_answer,
     confirm_fact,
+    create_answer,
     create_fact,
     export_memory,
+    forget_answer,
     forget_entity,
     forget_fact,
     get_provenance,
+    list_answers,
     list_facts,
     sync_facts_from_resume,
+    update_answer,
     update_fact,
 )
 from app.modules.users.router import get_current_user_obj
@@ -103,6 +112,71 @@ async def delete_fact_endpoint(
     current_user: User = Depends(get_current_user_obj),
 ) -> None:
     await forget_fact(db, current_user, fact_id)
+
+
+@router.get("/answers", response_model=AnswerListOut)
+async def list_answers_endpoint(
+    q: str | None = Query(default=None),
+    confirmed_only: bool = Query(default=False),
+    consent_only: bool = Query(default=False),
+    limit: int = Query(default=200, ge=1, le=1000),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> AnswerListOut:
+    items = await list_answers(
+        db,
+        current_user,
+        query=q,
+        confirmed_only=confirmed_only,
+        consent_only=consent_only,
+        limit=limit,
+    )
+    return AnswerListOut(items=items)
+
+
+@router.post("/answers", status_code=201, response_model=AnswerOut)
+async def create_answer_endpoint(
+    payload: AnswerCreateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> AnswerOut:
+    return await create_answer(
+        db,
+        current_user,
+        question_text=payload.question_text,
+        answer=payload.answer,
+        answer_type=payload.answer_type,
+        consent_to_reuse=payload.consent_to_reuse,
+        source=payload.source,
+    )
+
+
+@router.post("/answers/{answer_id}/confirm", response_model=AnswerOut)
+async def confirm_answer_endpoint(
+    answer_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> AnswerOut:
+    return await confirm_answer(db, current_user, answer_id)
+
+
+@router.patch("/answers/{answer_id}", response_model=AnswerOut)
+async def patch_answer_endpoint(
+    answer_id: str,
+    payload: AnswerPatchRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> AnswerOut:
+    return await update_answer(db, current_user, answer_id, payload.model_dump(exclude_unset=True))
+
+
+@router.delete("/answers/{answer_id}", status_code=204)
+async def delete_answer_endpoint(
+    answer_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> None:
+    await forget_answer(db, current_user, answer_id)
 
 
 @router.post("/forget", status_code=204)

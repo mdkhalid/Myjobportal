@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import datetime, timezone
 from typing import Any
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
 from app.db.models import (
+    ApplicationAnswer,
     MemoryEvent,
     MemorySource,
     ParseStatus,
@@ -20,6 +22,7 @@ from app.db.models import (
     UserProfile,
 )
 from app.modules.memory.schemas import (
+    AnswerOut,
     FactOut,
     MemoryEventOut,
     ProvenanceOut,
@@ -653,34 +656,299 @@ async def forget_fact(db: AsyncSession, user: User, fact_id: str) -> None:
 
 
 async def forget_entity(db: AsyncSession, user: User, entity: str, entity_id: str) -> None:
-    if entity != "fact":
+    if entity == "fact":
+        await forget_fact(db, user, entity_id)
+    elif entity == "answer":
+        await forget_answer(db, user, entity_id)
+    else:
         raise ApiError(422, "VALIDATION_ERROR", f"Unsupported entity: {entity}")
-    await forget_fact(db, user, entity_id)
 
 
 async def get_provenance(
     db: AsyncSession, user: User, entity: str, entity_id: str
 ) -> ProvenanceOut:
-    if entity != "fact":
-        raise ApiError(422, "VALIDATION_ERROR", f"Unsupported entity: {entity}")
-    fact = await _owned_fact(db, user, entity_id, active_only=False)
-    rows = await db.scalars(
-        select(MemoryEvent)
-        .where(MemoryEvent.user_id == user.id, MemoryEvent.entity == "fact")
-        .order_by(MemoryEvent.created_at.asc(), MemoryEvent.id.asc())
+    if entity == "fact":
+        fact = await _owned_fact(db, user, entity_id, active_only=False)
+        rows = await db.scalars(
+            select(MemoryEvent)
+            .where(MemoryEvent.user_id == user.id, MemoryEvent.entity == "fact")
+            .order_by(MemoryEvent.created_at.asc(), MemoryEvent.id.asc())
+        )
+        history = [
+            _event_out(event)
+            for event in rows.all()
+            if event.entity_id == str(fact.id)
+            or dict(event.payload or {}).get("supersedes") == str(fact.id)
+            or dict(event.payload or {}).get("superseded_by") == str(fact.id)
+        ]
+        return ProvenanceOut(fact=_fact_out(fact), history=history)
+    if entity == "answer":
+        answer = await _owned_answer(db, user, entity_id)
+        rows = await db.scalars(
+            select(MemoryEvent)
+            .where(MemoryEvent.user_id == user.id, MemoryEvent.entity == "answer")
+            .order_by(MemoryEvent.created_at.asc(), MemoryEvent.id.asc())
+        )
+        history = [
+            _event_out(event) for event in rows.all() if event.entity_id == str(answer.id)
+        ]
+        return ProvenanceOut(answer=_answer_out(answer), history=history)
+    raise ApiError(422, "VALIDATION_ERROR", f"Unsupported entity: {entity}")
+
+
+# ---------------------------------------------------------------------------
+# Answer bank (F-MEM-02)
+# ---------------------------------------------------------------------------
+
+ANSWER_TYPES = {"text", "choice", "boolean", "number", "file"}
+REUSE_SIMILARITY_THRESHOLD = 0.6
+
+
+def normalize_question(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def question_key_for(text: str) -> str:
+    return hashlib.sha256(normalize_question(text).encode()).hexdigest()
+
+
+def question_similarity(first: str, second: str) -> float:
+    """Token-set Jaccard similarity of two questions (0.0-1.0). Pure."""
+    first_tokens = set(normalize_question(first).split())
+    second_tokens = set(normalize_question(second).split())
+    if not first_tokens or not second_tokens:
+        return 0.0
+    if first_tokens == second_tokens:
+        return 1.0
+    union = first_tokens | second_tokens
+    return len(first_tokens & second_tokens) / len(union)
+
+
+def _validate_answer_type(answer_type: str) -> str:
+    if answer_type not in ANSWER_TYPES:
+        raise ApiError(422, "VALIDATION_ERROR", f"Invalid answer_type: {answer_type}")
+    return answer_type
+
+
+def _answer_out(answer: ApplicationAnswer, score: float | None = None) -> AnswerOut:
+    return AnswerOut(
+        id=str(answer.id),
+        question_text=answer.question_text,
+        question_key=answer.question_key,
+        answer=answer.answer,
+        answer_type=answer.answer_type,
+        source=_source_value(answer.source),
+        consent_to_reuse=bool(answer.consent_to_reuse),
+        confirmed_at=answer.confirmed_at.isoformat() if answer.confirmed_at else None,
+        version=int(answer.version or 1),
+        last_used_at=answer.last_used_at.isoformat() if answer.last_used_at else None,
+        use_count=int(answer.use_count or 0),
+        score=score,
+        created_at=answer.created_at.isoformat() if answer.created_at else None,
+        updated_at=answer.updated_at.isoformat() if answer.updated_at else None,
     )
-    history = [
-        _event_out(event)
-        for event in rows.all()
-        if event.entity_id == str(fact.id)
-        or dict(event.payload or {}).get("supersedes") == str(fact.id)
-        or dict(event.payload or {}).get("superseded_by") == str(fact.id)
-    ]
-    return ProvenanceOut(fact=_fact_out(fact), history=history)
+
+
+async def _owned_answer(db: AsyncSession, user: User, answer_id: str) -> ApplicationAnswer:
+    answer = await db.get(ApplicationAnswer, answer_id)
+    if answer is None or str(answer.user_id) != str(user.id):
+        raise ApiError(404, "NOT_FOUND", "Answer not found.")
+    return answer
+
+
+async def create_answer(
+    db: AsyncSession,
+    user: User,
+    *,
+    question_text: str,
+    answer: Any,
+    answer_type: str,
+    consent_to_reuse: bool,
+    source: str,
+) -> AnswerOut:
+    _validate_answer_type(answer_type)
+    parsed_source = _parse_source(source)
+    question_key = question_key_for(question_text)
+    existing = await db.scalar(
+        select(ApplicationAnswer).where(
+            ApplicationAnswer.user_id == user.id,
+            ApplicationAnswer.question_key == question_key,
+        )
+    )
+    if existing is not None:
+        existing.question_text = question_text
+        existing.answer = answer
+        existing.answer_type = answer_type
+        existing.source = parsed_source
+        existing.consent_to_reuse = consent_to_reuse
+        existing.version = int(existing.version or 1) + 1
+        existing.confirmed_at = None
+        _record_event(
+            db,
+            str(user.id),
+            "answer.updated",
+            "answer",
+            str(existing.id),
+            {"question_key": question_key, "version": existing.version},
+        )
+        await db.commit()
+        await db.refresh(existing)
+        return _answer_out(existing)
+
+    created = ApplicationAnswer(
+        id=str(uuid4()),
+        user_id=str(user.id),
+        question_key=question_key,
+        question_text=question_text,
+        answer=answer,
+        answer_type=answer_type,
+        source=parsed_source,
+        consent_to_reuse=consent_to_reuse,
+    )
+    db.add(created)
+    await db.flush()
+    _record_event(
+        db,
+        str(user.id),
+        "answer.created",
+        "answer",
+        str(created.id),
+        {"question_key": question_key, "answer_type": answer_type},
+    )
+    await db.commit()
+    await db.refresh(created)
+    return _answer_out(created)
+
+
+async def list_answers(
+    db: AsyncSession,
+    user: User,
+    *,
+    query: str | None = None,
+    confirmed_only: bool = False,
+    consent_only: bool = False,
+    limit: int = 200,
+) -> list[AnswerOut]:
+    stmt = select(ApplicationAnswer).where(ApplicationAnswer.user_id == user.id)
+    if confirmed_only:
+        stmt = stmt.where(ApplicationAnswer.confirmed_at.is_not(None))
+    if consent_only:
+        stmt = stmt.where(ApplicationAnswer.consent_to_reuse.is_(True))
+    rows = list(
+        (
+            await db.scalars(
+                stmt.order_by(ApplicationAnswer.updated_at.desc()).limit(500)
+            )
+        ).all()
+    )
+    if query:
+        scored = [
+            (_answer_out(row, score=question_similarity(query, row.question_text)), row)
+            for row in rows
+        ]
+        ranked = sorted(
+            (pair for pair in scored if pair[0].score and pair[0].score > 0),
+            key=lambda pair: (-(pair[0].score or 0.0), pair[1].updated_at or _now()),
+        )
+        return [out for out, _ in ranked[:limit]]
+    return [_answer_out(row) for row in rows[:limit]]
+
+
+async def confirm_answer(db: AsyncSession, user: User, answer_id: str) -> AnswerOut:
+    answer = await _owned_answer(db, user, answer_id)
+    if answer.confirmed_at is None:
+        answer.confirmed_at = _now()
+        _record_event(
+            db,
+            str(user.id),
+            "answer.confirmed",
+            "answer",
+            str(answer.id),
+            {"question_key": answer.question_key},
+        )
+        await db.commit()
+        await db.refresh(answer)
+    return _answer_out(answer)
+
+
+async def update_answer(
+    db: AsyncSession, user: User, answer_id: str, updates: dict[str, Any]
+) -> AnswerOut:
+    answer = await _owned_answer(db, user, answer_id)
+    if updates:
+        if "answer" in updates:
+            answer.answer = updates["answer"]
+        if "answer_type" in updates and updates["answer_type"] is not None:
+            answer.answer_type = _validate_answer_type(str(updates["answer_type"]))
+        if "consent_to_reuse" in updates and updates["consent_to_reuse"] is not None:
+            answer.consent_to_reuse = bool(updates["consent_to_reuse"])
+        if "source" in updates and updates["source"] is not None:
+            answer.source = _parse_source(str(updates["source"]))
+        answer.version = int(answer.version or 1) + 1
+        answer.confirmed_at = None
+        _record_event(
+            db,
+            str(user.id),
+            "answer.updated",
+            "answer",
+            str(answer.id),
+            {"question_key": answer.question_key, "version": answer.version},
+        )
+        await db.commit()
+        await db.refresh(answer)
+    return _answer_out(answer)
+
+
+async def forget_answer(db: AsyncSession, user: User, answer_id: str) -> None:
+    answer = await _owned_answer(db, user, answer_id)
+    _record_event(
+        db,
+        str(user.id),
+        "answer.forgotten",
+        "answer",
+        str(answer.id),
+        {"question_key": answer.question_key},
+    )
+    await db.flush()
+    await db.delete(answer)
+    await db.commit()
+
+
+async def get_reusable_answer(
+    db: AsyncSession, user_id: str, question_text: str
+) -> ApplicationAnswer | None:
+    """Only confirmed, consented answers are reusable. Flushes, never commits."""
+    rows = list(
+        (
+            await db.scalars(
+                select(ApplicationAnswer).where(
+                    ApplicationAnswer.user_id == user_id,
+                    ApplicationAnswer.confirmed_at.is_not(None),
+                    ApplicationAnswer.consent_to_reuse.is_(True),
+                )
+            )
+        ).all()
+    )
+    key = question_key_for(question_text)
+    exact = next((row for row in rows if row.question_key == key), None)
+    best = exact
+    if best is None:
+        scored = [
+            (question_similarity(question_text, row.question_text), row) for row in rows
+        ]
+        scored = [pair for pair in scored if pair[0] >= REUSE_SIMILARITY_THRESHOLD]
+        if scored:
+            best = max(scored, key=lambda pair: pair[0])[1]
+    if best is not None:
+        best.use_count = int(best.use_count or 0) + 1
+        best.last_used_at = _now()
+        await db.flush()
+    return best
 
 
 async def export_memory(db: AsyncSession, user: User) -> dict[str, Any]:
     facts = await list_facts(db, user, include_superseded=True, limit=1000)
+    answers = await list_answers(db, user, limit=1000)
     rows = await db.scalars(
         select(MemoryEvent)
         .where(MemoryEvent.user_id == user.id)
@@ -690,5 +958,6 @@ async def export_memory(db: AsyncSession, user: User) -> dict[str, Any]:
     return {
         "exported_at": _now().isoformat(),
         "facts": [fact.model_dump() for fact in facts],
+        "answers": [answer.model_dump() for answer in answers],
         "events": [_event_out(event).model_dump() for event in rows.all()],
     }
