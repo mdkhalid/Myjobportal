@@ -22,7 +22,7 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       await login(email, password);
-      navigate("/");
+      navigate("/app");
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -76,7 +76,7 @@ export function SignupPage() {
     setSubmitting(true);
     try {
       await signup(email, password, fullName);
-      navigate("/");
+      navigate("/onboarding");
     } catch (err) {
       setError(errorMessage(err));
     } finally {

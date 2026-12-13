@@ -151,3 +151,208 @@ a {
   border-radius: 999px;
   font-weight: 600;
 }
+
+.nav-active {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.page {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.page-head h1 {
+  margin: 0 0 0.35rem;
+}
+
+.card {
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+}
+
+.card h2,
+.card h3 {
+  margin-top: 0;
+}
+
+.row {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.row.between {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.row-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.list {
+  display: grid;
+  gap: 1rem;
+}
+
+.filters {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+.filters label,
+.form-grid label {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.filters input,
+.filters select,
+.form-grid input,
+.form-grid select,
+.inline-form input {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  font: inherit;
+  background: white;
+}
+
+.form-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  margin-top: 1rem;
+}
+
+.form-grid .button {
+  justify-self: start;
+}
+
+.dropzone {
+  display: block;
+  border: 1px dashed #94a3b8;
+  border-radius: 0.75rem;
+  padding: 2rem 1rem;
+  text-align: center;
+  cursor: pointer;
+  margin-bottom: 1rem;
+}
+
+.dropzone input {
+  display: block;
+  margin: 1rem auto 0;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 0.5rem 1rem;
+}
+
+.kv dt {
+  font-weight: 700;
+  color: #334155;
+}
+
+.kv dd {
+  margin: 0;
+}
+
+.tags,
+.breakdown {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin: 0.75rem 0;
+}
+
+.chip {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.chip.warn {
+  background: #fff7ed;
+  color: #9a3412;
+  border-color: #fed7aa;
+}
+
+.score {
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: #2563eb;
+  min-width: 72px;
+  text-align: right;
+}
+
+.notice {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  padding: 0.7rem 0.9rem;
+  border-radius: 0.5rem;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+}
+
+.stat {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.stat-value {
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+.steps li.done {
+  color: #166534;
+  font-weight: 700;
+}
+
+.actions.left {
+  justify-content: flex-start;
+  margin-top: 1rem;
+}
+
+.inline-form {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 1rem;
+  flex-wrap: wrap;
+}
+
+.inline-form input {
+  flex: 1;
+  min-width: 220px;
+}
+
+.description {
+  line-height: 1.6;
+}
+
+.exp-block {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 0.75rem;
+  margin-top: 0.75rem;
+}

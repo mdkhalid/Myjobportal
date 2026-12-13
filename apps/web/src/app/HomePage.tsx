@@ -38,11 +38,16 @@ export function HomePage() {
     <section className="hero">
       <h1>Welcome, {user?.full_name?.split(" ")[0]}</h1>
       <p>
-        Phase 0 foundation is ready: you are signed in as {user?.email}. Resume upload,
-        matching, and batch apply arrive in the next phases.
+        You are signed in as {user?.email}. Upload your resume, review matches, tailor a
+        resume, and track applications.
       </p>
       <div className="actions">
-        <span className="badge">Foundation ready</span>
+        <Link to="/app" className="button">
+          Open dashboard
+        </Link>
+        <Link to="/onboarding" className="button secondary">
+          Upload resume
+        </Link>
       </div>
     </section>
   );

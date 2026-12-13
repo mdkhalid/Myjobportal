@@ -14,6 +14,143 @@ export interface TokenPairOut {
   expires_in: number;
 }
 
+export interface ProfileOut {
+  headline: string | null;
+  summary: string | null;
+  location: string | null;
+  country: string | null;
+  timezone: string | null;
+  years_experience: number | null;
+  desired_titles: string[];
+  desired_locations: string[];
+  remote_pref: string;
+  min_salary: number | null;
+  salary_currency: string | null;
+  employment_types: string[];
+  skills: unknown[];
+  links: Record<string, unknown>;
+  excluded_companies: string[];
+  preferences: Record<string, unknown>;
+}
+
+export interface MeOut extends UserOut {
+  profile: ProfileOut | null;
+}
+
+export interface ParsedResume {
+  contact?: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    location?: string;
+    links?: Record<string, string>;
+  };
+  headline?: string;
+  summary?: string;
+  skills?: string[];
+  experience?: Array<Record<string, unknown>>;
+  education?: Array<Record<string, unknown>>;
+  projects?: Array<Record<string, unknown>>;
+  certifications?: Array<Record<string, unknown>>;
+  languages?: Array<Record<string, unknown>>;
+  confidence?: Record<string, number>;
+  [key: string]: unknown;
+}
+
+export interface ResumeOut {
+  id: string;
+  kind: string;
+  title: string | null;
+  parse_status: string;
+  parsed: ParsedResume | null;
+  confidence: Record<string, unknown> | null;
+  version: number;
+  created_at: string | null;
+}
+
+export interface CompanyOut {
+  id: string | null;
+  name: string;
+  logo_url: string | null;
+}
+
+export interface JobCardOut {
+  id: string;
+  title: string;
+  company: CompanyOut;
+  location: string | null;
+  country: string | null;
+  region: string | null;
+  remote_type: string;
+  employment_type: string;
+  seniority: string;
+  salary: Record<string, unknown> | null;
+  posted_at: string | null;
+  tags: string[];
+  is_saved: boolean;
+}
+
+export interface JobDetailOut extends JobCardOut {
+  description: string;
+  description_html: string | null;
+  apply_url: string;
+  source: string | null;
+  first_seen_at: string | null;
+}
+
+export interface JobPageOut {
+  items: JobCardOut[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+export interface MatchOut {
+  id: string;
+  score: number;
+  score_breakdown: Record<string, unknown>;
+  job: JobCardOut;
+  missing_skills: string[];
+  rationale: Record<string, unknown> | null;
+  status: string;
+  created_at: string | null;
+}
+
+export interface MatchPageOut {
+  items: MatchOut[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+export interface GenerationOut {
+  id: string;
+  type: string;
+  status: string;
+  job_id: string;
+  resume_id: string;
+  result: Record<string, unknown> | null;
+  validation: Record<string, unknown> | null;
+  pdf_available: boolean;
+  prompt_version: string | null;
+  model: string | null;
+  error: string | null;
+  created_at: string | null;
+  completed_at: string | null;
+}
+
+export interface ApplicationOut {
+  id: string;
+  job: JobCardOut | null;
+  resume_id: string | null;
+  generation_id: string | null;
+  status: string;
+  method: string;
+  applied_at: string | null;
+  notes: string | null;
+  next_action_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
 class ApiError extends Error {
   constructor(
     public status: number,
@@ -123,5 +260,90 @@ export const api = {
     }
     clearTokens();
   },
-  me: () => apiFetch<UserOut>("/api/v1/users/me"),
+  me: () => apiFetch<MeOut>("/api/v1/users/me"),
+  patchProfile: (patch: Partial<ProfileOut>) =>
+    apiFetch<ProfileOut>("/api/v1/users/me/profile", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  uploadResume: (file: File, title?: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (title) form.append("title", title);
+    return apiFetch<{ resume_id: string; task_id: string; status: string }>("/api/v1/resumes", {
+      method: "POST",
+      body: form,
+    });
+  },
+  listResumes: (kind?: string) =>
+    apiFetch<ResumeOut[]>(`/api/v1/resumes${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`),
+  getResume: (id: string) => apiFetch<ResumeOut>(`/api/v1/resumes/${id}`),
+  patchResume: (id: string, parsed: ParsedResume) =>
+    apiFetch<ResumeOut>(`/api/v1/resumes/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ parsed }),
+    }),
+  deleteResume: (id: string) =>
+    apiFetch<void>(`/api/v1/resumes/${id}`, { method: "DELETE" }),
+  listJobs: (params: Record<string, string | number | undefined>) => {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== "") search.set(key, String(value));
+    }
+    const qs = search.toString();
+    return apiFetch<JobPageOut>(`/api/v1/jobs${qs ? `?${qs}` : ""}`);
+  },
+  getJob: (id: string) => apiFetch<JobDetailOut>(`/api/v1/jobs/${id}`),
+  saveJob: (id: string) => apiFetch<void>(`/api/v1/jobs/${id}/save`, { method: "POST" }),
+  dismissJob: (id: string) => apiFetch<void>(`/api/v1/jobs/${id}/dismiss`, { method: "POST" }),
+  listMatches: (params: Record<string, string | number | undefined>) => {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== "") search.set(key, String(value));
+    }
+    const qs = search.toString();
+    return apiFetch<MatchPageOut>(`/api/v1/matches${qs ? `?${qs}` : ""}`);
+  },
+  runMatches: (resumeId?: string) =>
+    apiFetch<{ task_id: string; status: string }>("/api/v1/matches/run", {
+      method: "POST",
+      body: JSON.stringify({ resume_id: resumeId ?? null }),
+    }),
+  matchFeedback: (matchId: string, action: string) =>
+    apiFetch<void>(`/api/v1/matches/${matchId}/feedback`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    }),
+  createGeneration: (payload: { job_id: string; resume_id: string; type?: string; style?: string }) =>
+    apiFetch<{ generation_id: string; task_id: string; status: string }>("/api/v1/generations", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getGeneration: (id: string) => apiFetch<GenerationOut>(`/api/v1/generations/${id}`),
+  listGenerations: (jobId?: string) =>
+    apiFetch<GenerationOut[]>(`/api/v1/generations${jobId ? `?job_id=${encodeURIComponent(jobId)}` : ""}`),
+  generationDownload: (id: string) =>
+    apiFetch<{ url: string | null; expires_in: number }>(`/api/v1/generations/${id}/download`),
+  createApplication: (payload: {
+    job_id: string;
+    resume_id?: string | null;
+    generation_id?: string | null;
+    method?: string;
+    notes?: string;
+  }) =>
+    apiFetch<ApplicationOut>("/api/v1/applications", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  listApplications: (status?: string) =>
+    apiFetch<ApplicationOut[]>(`/api/v1/applications${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+  patchApplication: (id: string, patch: { status?: string; note?: string; next_action_at?: string; notes?: string }) =>
+    apiFetch<ApplicationOut>(`/api/v1/applications/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  getTask: (id: string) =>
+    apiFetch<{ id: string; name: string; status: string; progress: number; stage: string; error: string | null }>(
+      `/api/v1/tasks/${id}`,
+    ),
 };

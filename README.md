@@ -80,5 +80,8 @@ pnpm build
   Redis-backed SSE stream with replay, task polling fallback
 - [x] Grounded deterministic tailored-resume generation with factuality validation
   (fail-closed), PDF rendering, diff endpoint, and application tracker with status machine
+- [x] Frontend: onboarding upload + profile confirm/edit + preferences, dashboard,
+  jobs search/detail, matches with breakdowns, generation preview/download,
+  application tracker, SSE-driven query invalidation
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
