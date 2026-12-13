@@ -1,0 +1,70 @@
+# MyJobPortal
+
+AI-assisted job search platform: upload a resume once, get matched to jobs from
+India and international sources, generate a tailored resume per job, and apply —
+with heavy work running asynchronously in the background.
+
+Design documents live in [`docs/`](./docs/README.md).
+
+## Local development (Phase 0)
+
+Starting versions recorded before scaffolding:
+
+| Tool | Version |
+|---|---|
+| Python | 3.13.7 (project targets 3.12) |
+| Node | v24.13.0 |
+| npm | 11.19.0 |
+| Docker | 29.10.1 |
+| Docker Compose | v5.8.1 |
+| Git | `main` at `51bc436` before Phase 0 |
+
+### Run the stack
+
+```bash
+cp .env.example .env   # optional; Compose has dev defaults
+docker compose -f infra/docker-compose.yml up --build
+```
+
+- Web: http://localhost:5173
+- API: http://localhost:8000/healthz
+- API docs: http://localhost:8000/docs
+- Postgres: localhost:5432 (user `myjobportal`)
+- Redis: localhost:6379
+- MinIO console: http://localhost:9001
+- Mailpit: http://localhost:8025
+
+### Run without Docker
+
+API (requires Python 3.12):
+
+```bash
+cd apps/api
+python -m venv .venv
+.venv\Scripts\activate        # Windows
+pip install -e ".[dev]"
+uvicorn app.main:app --reload --port 8000
+pytest -q
+```
+
+Web:
+
+```bash
+cd apps/web
+pnpm install
+pnpm dev
+pnpm test
+pnpm build
+```
+
+### Phase 0 scope
+
+- Monorepo modules for the agent/batch/memory domains
+- FastAPI with health/readiness, structured errors, auth (signup/login/refresh/logout), `/users/me`
+- React shell with Router, TanStack Query, login/signup pages
+- Docker Compose: Postgres+pgvector, Redis, MinIO, Mailpit
+- Additive note: the API currently uses an in-memory store for Phase 0; Postgres rows and
+  migrations arrive in Phase 1. Email verification, password reset, and refresh reuse
+  hardening follow the same path.
+
+See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

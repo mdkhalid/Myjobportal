@@ -1,0 +1,42 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    env: str = "dev"
+    api_base_url: str = "http://localhost:8000"
+    frontend_origin: str = "http://localhost:5173"
+
+    secret_key: str = "change-me-in-production"
+    access_token_ttl: int = 900
+    refresh_token_ttl: int = 2592000
+
+    database_url: str = "postgresql+asyncpg://myjobportal:myjobportal_dev@localhost:5432/myjobportal"
+    redis_url: str = "redis://localhost:6379/0"
+
+    s3_endpoint: str = "http://localhost:9000"
+    s3_bucket: str = "myjobportal"
+    s3_region: str = "us-east-1"
+    s3_access_key: str = "minioadmin"
+    s3_secret_key: str = "minioadmin_dev"
+    signed_url_ttl: int = 900
+
+    arq_max_tries: int = 3
+    worker_queues: str = "high,default,low,agent"
+    worker_concurrency: int = 8
+    agent_worker_concurrency: int = 2
+    batch_max_items: int = 25
+    batch_hard_cap: int = 50
+
+    feature_auto_apply: bool = False
+    feature_account_creation: bool = False
+    feature_saved_search_alerts: bool = True
+    feature_agent_memory: bool = True
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
