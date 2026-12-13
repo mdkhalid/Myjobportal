@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
@@ -13,10 +13,16 @@ router = APIRouter(prefix="/users", tags=["users"])
 async def get_current_user_obj(
     db: AsyncSession = Depends(get_db),
     authorization: str | None = Header(default=None),
+    token_query: str | None = Query(default=None, alias="token"),
 ) -> User:
-    if not authorization or not authorization.startswith("Bearer "):
+    # EventSource cannot send Authorization headers, so the SSE stream
+    # passes the access token as ?token=. Normal endpoints use the header.
+    if token_query:
+        token = token_query
+    elif authorization and authorization.startswith("Bearer "):
+        token = authorization.split(" ", 1)[1]
+    else:
         raise HTTPException(status_code=401, detail="Missing bearer token")
-    token = authorization.split(" ", 1)[1]
     try:
         payload = decode_token(token)
     except Exception as exc:

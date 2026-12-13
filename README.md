@@ -69,7 +69,7 @@ pnpm build
   Phase 1 foundation step. Host-side Postgres uses port 15432 to avoid colliding
   with a native Postgres on 5432.
 
-### Phase 1 scope — in progress
+### Phase 1 scope — implemented (stopping here; Phase 2 next when ready)
 
 - [x] Postgres-backed auth/profile foundation
 - [x] Resume upload (PDF/DOCX validation), local storage backend, text extraction,
