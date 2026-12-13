@@ -7,6 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User
 from app.db.session import get_db
+from app.modules.agent.apply_service import handoff
+from app.modules.agent.schemas import ApplyAttemptOut, HandoffRequest
 from app.modules.batches.schemas import BatchCreateRequest, BatchDetailOut, BatchOut
 from app.modules.batches.service import (
     cancel_batch,
@@ -94,6 +96,26 @@ async def retry_item_endpoint(
     current_user: User = Depends(get_current_user_obj),
 ) -> BatchDetailOut:
     return await retry_item(db, current_user, batch_id, item_id)
+
+
+@router.post(
+    "/{batch_id}/handoff/{item_id}", response_model=ApplyAttemptOut
+)
+async def handoff_endpoint(
+    batch_id: str,
+    item_id: str,
+    payload: HandoffRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> ApplyAttemptOut:
+    return await handoff(
+        db,
+        current_user,
+        batch_id=batch_id,
+        item_id=item_id,
+        answers=payload.answers,
+        consent_to_reuse_answers=payload.consent_to_reuse_answers,
+    )
 
 
 @router.get("/{batch_id}/stream")

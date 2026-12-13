@@ -230,6 +230,9 @@ class User(Base):
     portal_accounts: Mapped[list[PortalAccount]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    apply_attempts: Mapped[list[ApplyAttempt]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
     consents: Mapped[list[Consent]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
@@ -1000,11 +1003,52 @@ class Consent(Base):
     user: Mapped[User] = relationship(back_populates="consents")
 
 
+class ApplyAttempt(Base):
+    __tablename__ = "apply_attempts"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "job_id", "resume_version", name="uq_apply_attempts_user_job_version"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    job_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    batch_item_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("batch_items.id", ondelete="SET NULL"), nullable=True
+    )
+    adapter_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("portal_adapters.id", ondelete="SET NULL"), nullable=True
+    )
+    resume_version: Mapped[int] = mapped_column(nullable=False)
+    stage: Mapped[ApplyStage] = mapped_column(
+        Enum(ApplyStage), nullable=False, default=ApplyStage.queued
+    )
+    browser_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidence: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="apply_attempts")
+
+
 __all__ = [
     "AgentRun",
     "AgentStep",
     "AppMethod",
     "ApplicationAnswer",
+    "ApplyAttempt",
     "AppStatus",
     "Application",
     "ApplicationEvent",

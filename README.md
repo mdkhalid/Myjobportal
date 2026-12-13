@@ -130,6 +130,18 @@ pnpm build
   stored), revocation that purges credential/session refs and records
   `granted=false`, and admin adapter controls (`/admin/portals`, instant
   disable kill switch). Browser/live-view apply remains the next slice.
-- Next in Phase 2: browser apply agent on dry-run/pilot adapters.
+- [x] Apply attempts with dry-run filling (F-PORT-02 deterministic filling,
+  F-PORT-04 handoff, F-PORT-05 evidence groundwork, migration `phase2_006`):
+  pre-submit checklist (generated+PDF resume, duplicate submission,
+  allowlisted adapter, auto-apply consent, active batch), idempotent
+  attempts unique per `(user, job, resume_version)`, deterministic canonical
+  field filling from confirmed facts → handoff answers → consented answer
+  bank (never guessed), human handoff that refuses OTP/password/CAPTCHA
+  values at the API and can save consented answers for reuse, and recorded
+  evidence (fields with provenance, checklist, unknowns). Dry runs stop
+  before submitting; real runs block explicitly until the browser worker
+  lands — nothing is ever fake-submitted.
+- Next in Phase 2: browser worker + live-view handoff on reviewed adapters,
+  then preference learning (F-MEM-03) and the Phase 2 frontend.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

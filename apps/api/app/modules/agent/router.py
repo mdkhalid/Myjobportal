@@ -3,7 +3,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User
 from app.db.session import get_db
-from app.modules.agent.schemas import AgentRunCreateRequest, AgentRunDetailOut, AgentRunOut
+from app.modules.agent.apply_service import get_attempt, start_apply
+from app.modules.agent.schemas import (
+    AgentRunCreateRequest,
+    AgentRunDetailOut,
+    AgentRunOut,
+    ApplyAttemptCreateRequest,
+    ApplyAttemptOut,
+)
 from app.modules.agent.service import get_agent_run, list_agent_runs, run_matching_agent
 from app.modules.users.router import get_current_user_obj
 
@@ -28,6 +35,30 @@ async def list_match_runs_endpoint(
     current_user: User = Depends(get_current_user_obj),
 ) -> list[AgentRunOut]:
     return await list_agent_runs(db, current_user, kind="match", limit=limit)
+
+
+@router.post("/apply/attempts", status_code=201, response_model=ApplyAttemptOut)
+async def create_apply_attempt_endpoint(
+    payload: ApplyAttemptCreateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> ApplyAttemptOut:
+    return await start_apply(
+        db,
+        current_user,
+        batch_id=payload.batch_id,
+        item_id=payload.item_id,
+        dry_run=payload.dry_run,
+    )
+
+
+@router.get("/apply/attempts/{attempt_id}", response_model=ApplyAttemptOut)
+async def get_apply_attempt_endpoint(
+    attempt_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> ApplyAttemptOut:
+    return await get_attempt(db, current_user, attempt_id)
 
 
 @router.get("/match-runs/{run_id}", response_model=AgentRunDetailOut)

@@ -32,3 +32,28 @@ class AgentRunOut(BaseModel):
 
 class AgentRunDetailOut(AgentRunOut):
     step_records: list[AgentStepOut] = []
+
+
+class ApplyAttemptCreateRequest(BaseModel):
+    batch_id: str
+    item_id: str
+    dry_run: bool = True
+
+
+class ApplyAttemptOut(BaseModel):
+    id: str
+    job_id: str
+    batch_item_id: str | None = None
+    adapter_id: str | None = None
+    resume_version: int
+    stage: str
+    dry_run: bool = True
+    evidence: dict[str, Any] = {}
+    error: str | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+class HandoffRequest(BaseModel):
+    answers: dict[str, Any] = Field(default_factory=dict)
+    consent_to_reuse_answers: bool = False
