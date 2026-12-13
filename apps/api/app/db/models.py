@@ -1,0 +1,613 @@
+from __future__ import annotations
+
+import enum
+from datetime import datetime
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import JSON, DateTime, Enum, ForeignKey, String, Text, func
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class UserRole(str, enum.Enum):
+    user = "user"
+    admin = "admin"
+
+
+class UserStatus(str, enum.Enum):
+    pending = "pending"
+    active = "active"
+    suspended = "suspended"
+    deleted = "deleted"
+
+
+class ResumeKind(str, enum.Enum):
+    master = "master"
+    tailored = "tailored"
+
+
+class ParseStatus(str, enum.Enum):
+    pending = "pending"
+    parsing = "parsing"
+    parsed = "parsed"
+    failed = "failed"
+
+
+class RemoteType(str, enum.Enum):
+    onsite = "onsite"
+    hybrid = "hybrid"
+    remote = "remote"
+    unknown = "unknown"
+
+
+class EmploymentType(str, enum.Enum):
+    full_time = "full_time"
+    part_time = "part_time"
+    contract = "contract"
+    internship = "internship"
+    temporary = "temporary"
+    unknown = "unknown"
+
+
+class Seniority(str, enum.Enum):
+    intern = "intern"
+    junior = "junior"
+    mid = "mid"
+    senior = "senior"
+    lead = "lead"
+    principal = "principal"
+    unknown = "unknown"
+
+
+class JobStatus(str, enum.Enum):
+    active = "active"
+    expired = "expired"
+    archived = "archived"
+
+
+class MatchStatus(str, enum.Enum):
+    new = "new"
+    viewed = "viewed"
+    saved = "saved"
+    dismissed = "dismissed"
+    applied = "applied"
+
+
+class GenType(str, enum.Enum):
+    tailored_resume = "tailored_resume"
+    cover_letter = "cover_letter"
+
+
+class GenStatus(str, enum.Enum):
+    queued = "queued"
+    running = "running"
+    succeeded = "succeeded"
+    failed = "failed"
+
+
+class AppStatus(str, enum.Enum):
+    draft = "draft"
+    ready = "ready"
+    submitted = "submitted"
+    interview = "interview"
+    offer = "offer"
+    rejected = "rejected"
+    withdrawn = "withdrawn"
+
+
+class AppMethod(str, enum.Enum):
+    manual = "manual"
+    assisted = "assisted"
+    auto = "auto"
+
+
+class TaskStatus(str, enum.Enum):
+    queued = "queued"
+    running = "running"
+    succeeded = "succeeded"
+    failed = "failed"
+    dead = "dead"
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    full_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    role: Mapped[UserRole] = mapped_column(Enum(UserRole), nullable=False, default=UserRole.user)
+    status: Mapped[UserStatus] = mapped_column(
+        Enum(UserStatus), nullable=False, default=UserStatus.pending
+    )
+    email_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    profile: Mapped[UserProfile | None] = relationship(
+        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
+    refresh_tokens: Mapped[list[AuthRefreshToken]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    resumes: Mapped[list[Resume]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    matches: Mapped[list[Match]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    generations: Mapped[list[Generation]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    applications: Mapped[list[Application]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    notifications: Mapped[list[Notification]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    saved_searches: Mapped[list[SavedSearch]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+
+class UserProfile(Base):
+    __tablename__ = "user_profiles"
+
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    headline: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    location: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    years_experience: Mapped[float | None] = mapped_column(nullable=True)
+    desired_titles: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    desired_locations: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    remote_pref: Mapped[RemoteType] = mapped_column(
+        Enum(RemoteType), nullable=False, default=RemoteType.unknown
+    )
+    min_salary: Mapped[int | None] = mapped_column(nullable=True)
+    salary_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    employment_types: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    skills: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    links: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    excluded_companies: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    preferences: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="profile")
+
+
+class AuthRefreshToken(Base):
+    __tablename__ = "auth_refresh_tokens"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    family_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="refresh_tokens")
+
+
+class AuthToken(Base):
+    __tablename__ = "auth_tokens"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)  # verify_email | password_reset
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class Resume(Base):
+    __tablename__ = "resumes"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[ResumeKind] = mapped_column(
+        Enum(ResumeKind), nullable=False, default=ResumeKind.master
+    )
+    title: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    file_key: Mapped[str] = mapped_column(Text, nullable=False)
+    file_mime: Mapped[str] = mapped_column(String(128), nullable=False)
+    file_size: Mapped[int] = mapped_column(nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    parse_status: Mapped[ParseStatus] = mapped_column(
+        Enum(ParseStatus), nullable=False, default=ParseStatus.pending
+    )
+    parsed_json: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(1536), nullable=True)
+    source_resume_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("resumes.id", ondelete="SET NULL"), nullable=True
+    )
+    job_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True)
+    version: Mapped[int] = mapped_column(nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="resumes")
+
+
+class JobSource(Base):
+    __tablename__ = "job_sources"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    type: Mapped[str] = mapped_column(String(32), nullable=False)
+    config: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    enabled: Mapped[bool] = mapped_column(nullable=False, default=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class Company(Base):
+    __tablename__ = "companies"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    name: Mapped[str] = mapped_column(String(300), nullable=False, index=True)
+    domain: Mapped[str | None] = mapped_column(String(200), unique=True, nullable=True)
+    logo_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    industry: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    size: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    jobs: Mapped[list[Job]] = relationship(back_populates="company")
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    source_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("job_sources.id", ondelete="SET NULL"), nullable=True
+    )
+    external_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    company_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("companies.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    description_html: Mapped[str | None] = mapped_column(Text, nullable=True)
+    location: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(2), nullable=True, index=True)
+    city: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    remote_type: Mapped[RemoteType] = mapped_column(
+        Enum(RemoteType), nullable=False, default=RemoteType.unknown
+    )
+    employment_type: Mapped[EmploymentType] = mapped_column(
+        Enum(EmploymentType), nullable=False, default=EmploymentType.unknown
+    )
+    seniority: Mapped[Seniority] = mapped_column(
+        Enum(Seniority), nullable=False, default=Seniority.unknown
+    )
+    salary_min: Mapped[int | None] = mapped_column(nullable=True)
+    salary_max: Mapped[int | None] = mapped_column(nullable=True)
+    salary_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    salary_period: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    region: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    work_authorization: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    visa_sponsorship: Mapped[bool | None] = mapped_column(nullable=True)
+    language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    salary_normalized_usd: Mapped[float | None] = mapped_column(nullable=True)
+    posted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    apply_url: Mapped[str] = mapped_column(Text, nullable=False)
+    canonical_url: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    tags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    skills: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    status: Mapped[JobStatus] = mapped_column(
+        Enum(JobStatus), nullable=False, default=JobStatus.active, index=True
+    )
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(1536), nullable=True)
+    first_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    company: Mapped[Company | None] = relationship(back_populates="jobs")
+
+
+class Match(Base):
+    __tablename__ = "matches"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    job_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    resume_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("resumes.id", ondelete="CASCADE"), nullable=False
+    )
+    score: Mapped[float] = mapped_column(nullable=False)
+    semantic_score: Mapped[float | None] = mapped_column(nullable=True)
+    skill_score: Mapped[float | None] = mapped_column(nullable=True)
+    experience_score: Mapped[float | None] = mapped_column(nullable=True)
+    location_score: Mapped[float | None] = mapped_column(nullable=True)
+    seniority_score: Mapped[float | None] = mapped_column(nullable=True)
+    recency_score: Mapped[float | None] = mapped_column(nullable=True)
+    llm_score: Mapped[float | None] = mapped_column(nullable=True)
+    rationale: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    missing_skills: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    status: Mapped[MatchStatus] = mapped_column(
+        Enum(MatchStatus), nullable=False, default=MatchStatus.new
+    )
+    model_version: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="matches")
+
+
+class Generation(Base):
+    __tablename__ = "generations"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    job_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    resume_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("resumes.id", ondelete="CASCADE"), nullable=False
+    )
+    type: Mapped[GenType] = mapped_column(Enum(GenType), nullable=False)
+    status: Mapped[GenStatus] = mapped_column(
+        Enum(GenStatus), nullable=False, default=GenStatus.queued
+    )
+    output_json: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    pdf_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    validation: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    prompt_version: Mapped[str] = mapped_column(String(100), nullable=False)
+    model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    provider: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    tokens_in: Mapped[int | None] = mapped_column(nullable=True)
+    tokens_out: Mapped[int | None] = mapped_column(nullable=True)
+    cost_usd: Mapped[float | None] = mapped_column(nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped[User] = relationship(back_populates="generations")
+
+
+class Application(Base):
+    __tablename__ = "applications"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    job_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    resume_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("resumes.id", ondelete="SET NULL"), nullable=True
+    )
+    generation_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("generations.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[AppStatus] = mapped_column(
+        Enum(AppStatus), nullable=False, default=AppStatus.draft
+    )
+    method: Mapped[AppMethod] = mapped_column(
+        Enum(AppMethod), nullable=False, default=AppMethod.assisted
+    )
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cover_letter_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    next_action_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="applications")
+    events: Mapped[list[ApplicationEvent]] = relationship(
+        back_populates="application",
+        cascade="all, delete-orphan",
+        order_by="ApplicationEvent.created_at",
+    )
+
+
+class ApplicationEvent(Base):
+    __tablename__ = "application_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    application_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("applications.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    type: Mapped[str] = mapped_column(String(100), nullable=False)
+    payload: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    application: Mapped[Application] = relationship(back_populates="events")
+
+
+class TaskRun(Base):
+    __tablename__ = "task_runs"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    task_name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    queue: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[TaskStatus] = mapped_column(
+        Enum(TaskStatus), nullable=False, default=TaskStatus.queued, index=True
+    )
+    payload: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    attempts: Mapped[int] = mapped_column(nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    user_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True, index=True)
+    correlation_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    type: Mapped[str] = mapped_column(String(100), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payload: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="notifications")
+
+
+class SavedSearch(Base):
+    __tablename__ = "saved_searches"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    filters: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    min_score: Mapped[float] = mapped_column(nullable=False, default=70)
+    alerts_enabled: Mapped[bool] = mapped_column(nullable=False, default=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="saved_searches")
+
+
+__all__ = [
+    "AppMethod",
+    "AppStatus",
+    "Application",
+    "ApplicationEvent",
+    "AuthRefreshToken",
+    "AuthToken",
+    "Base",
+    "Company",
+    "EmploymentType",
+    "GenStatus",
+    "GenType",
+    "Generation",
+    "Job",
+    "JobSource",
+    "Match",
+    "MatchStatus",
+    "Notification",
+    "ParseStatus",
+    "RemoteType",
+    "Resume",
+    "ResumeKind",
+    "SavedSearch",
+    "Seniority",
+    "JobStatus",
+    "TaskRun",
+    "TaskStatus",
+    "User",
+    "UserProfile",
+    "UserRole",
+    "UserStatus",
+]

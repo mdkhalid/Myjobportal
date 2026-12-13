@@ -44,3 +44,9 @@ def decode_token(token: str) -> dict[str, Any]:
     settings = get_settings()
     decoded: dict[str, Any] = jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
     return decoded
+
+
+def hash_token(raw_token: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()

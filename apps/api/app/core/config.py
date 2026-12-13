@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     refresh_token_ttl: int = 2592000
 
     database_url: str = (
-        "postgresql+asyncpg://myjobportal:myjobportal_dev@localhost:5432/myjobportal"
+        "postgresql+asyncpg://myjobportal:myjobportal_dev@localhost:15432/myjobportal"
     )
     redis_url: str = "redis://localhost:6379/0"
 

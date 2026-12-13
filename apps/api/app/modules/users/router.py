@@ -1,13 +1,19 @@
 from fastapi import APIRouter, Depends, Header, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import ApiError
 from app.core.security import decode_token
-from app.modules.auth.store import store
-from app.modules.users.schemas import MeOut
+from app.db.models import RemoteType, User, UserProfile, UserRole
+from app.db.session import get_db
+from app.modules.users.schemas import MeOut, ProfileOut, ProfilePatch
 
 router = APIRouter(prefix="/users", tags=["users"])
 
 
-def get_current_user(authorization: str | None = Header(default=None)) -> MeOut:
+async def get_current_user_obj(
+    db: AsyncSession = Depends(get_db),
+    authorization: str | None = Header(default=None),
+) -> User:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing bearer token")
     token = authorization.split(" ", 1)[1]
@@ -15,20 +21,94 @@ def get_current_user(authorization: str | None = Header(default=None)) -> MeOut:
         payload = decode_token(token)
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid token") from exc
-    user = store.users.get(str(payload.get("sub")))
+    user = await db.get(User, str(payload.get("sub")))
     if user is None:
         raise HTTPException(status_code=401, detail="User not found")
-    return MeOut(
-        id=user.id,
-        email=user.email,
-        full_name=user.full_name,
-        role=user.role,
-        email_verified=user.email_verified_at is not None,
-        created_at=user.created_at.isoformat() if user.created_at else None,
-        profile=None,
+    return user
+
+
+def _profile_out(profile: UserProfile | None) -> ProfileOut | None:
+    if profile is None:
+        return None
+    remote_pref = (
+        profile.remote_pref.value
+        if isinstance(profile.remote_pref, RemoteType)
+        else str(profile.remote_pref)
+    )
+    return ProfileOut(
+        headline=profile.headline,
+        summary=profile.summary,
+        location=profile.location,
+        country=profile.country,
+        timezone=profile.timezone,
+        years_experience=float(profile.years_experience)
+        if profile.years_experience is not None
+        else None,
+        desired_titles=list(profile.desired_titles or []),
+        desired_locations=list(profile.desired_locations or []),
+        remote_pref=remote_pref,
+        min_salary=profile.min_salary,
+        salary_currency=profile.salary_currency,
+        employment_types=list(profile.employment_types or []),
+        skills=list(profile.skills or []),
+        links=dict(profile.links or {}),
+        excluded_companies=list(profile.excluded_companies or []),
+        preferences=dict(profile.preferences or {}),
     )
 
 
+def _me_out(user: User, profile: UserProfile | None) -> MeOut:
+    role = user.role.value if isinstance(user.role, UserRole) else str(user.role)
+    return MeOut(
+        id=str(user.id),
+        email=user.email,
+        full_name=user.full_name,
+        role=role,
+        email_verified=user.email_verified_at is not None,
+        created_at=user.created_at.isoformat() if user.created_at else None,
+        profile=_profile_out(profile),
+    )
+
+
+async def _get_profile(db: AsyncSession, user_id: str) -> UserProfile:
+    profile = await db.get(UserProfile, user_id)
+    if profile is None:
+        profile = UserProfile(user_id=user_id)
+        db.add(profile)
+        await db.flush()
+    return profile
+
+
 @router.get("/me", response_model=MeOut)
-def me_endpoint(current_user: MeOut = Depends(get_current_user)) -> MeOut:
-    return current_user
+async def me_endpoint(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> MeOut:
+    profile = await _get_profile(db, str(current_user.id))
+    await db.commit()
+    return _me_out(current_user, profile)
+
+
+@router.patch("/me/profile", response_model=ProfileOut)
+async def patch_profile_endpoint(
+    payload: ProfilePatch,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> ProfileOut:
+    profile = await _get_profile(db, str(current_user.id))
+    data = payload.model_dump(exclude_unset=True)
+    for field, value in data.items():
+        if value is None:
+            continue
+        if field == "remote_pref":
+            try:
+                profile.remote_pref = RemoteType(str(value))
+            except ValueError as exc:
+                raise ApiError(422, "VALIDATION_ERROR", f"Invalid remote_pref: {value}") from exc
+        else:
+            setattr(profile, field, value)
+    await db.commit()
+    result = _profile_out(profile)
+    if result is None:
+        raise ApiError(404, "NOT_FOUND", "Profile not found.")
+    return result

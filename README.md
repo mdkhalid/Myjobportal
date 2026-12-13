@@ -29,7 +29,7 @@ docker compose -f infra/docker-compose.yml up --build
 - Web: http://localhost:5173
 - API: http://localhost:8000/healthz
 - API docs: http://localhost:8000/docs
-- Postgres: localhost:5432 (user `myjobportal`)
+- Postgres: localhost:15432 (user `myjobportal`; 15432 avoids colliding with a native Postgres on 5432)
 - Redis: localhost:6379
 - MinIO console: http://localhost:9001
 - Mailpit: http://localhost:8025
@@ -64,12 +64,13 @@ pnpm build
 - React shell with Router, TanStack Query, login/signup pages
 - Docker Compose: Postgres+pgvector, Redis, MinIO (behind the `storage` profile), Mailpit
 - Pre-commit hooks, structured request logging, observability stubs
-- Additive note: the API currently uses an in-memory store for Phase 0; Postgres rows and
-  migrations arrive in Phase 1. Email verification, password reset, and refresh reuse
-  hardening follow the same path.
+- Additive note: Phase 0 used an in-memory auth store; Postgres persistence, Alembic
+  migrations, email-verification tokens, and password-reset tokens landed in the
+  Phase 1 foundation step. Host-side Postgres uses port 15432 to avoid colliding
+  with a native Postgres on 5432.
 
 ### Phase 1 scope — in progress
 
-Postgres-backed auth/profile, resume upload + parsing + worker, job ingestion and
-search, matching with SSE progress, grounded tailored-resume generation, and the
-application tracker. See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
+Resume upload + parsing + worker, job ingestion and search, matching with SSE
+progress, grounded tailored-resume generation, and the application tracker.
+See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

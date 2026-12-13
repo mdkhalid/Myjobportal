@@ -47,7 +47,7 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4 
 
 ### Exit criteria (Phase 0 — completed in `0f0d735`, gaps closed in follow-up commit)
 - [x] New developer can run the stack from README alone.
-- [x] Auth flow covered by integration tests; tokens rotate and revoke correctly. *(Phase 0 used an in-memory store; Postgres persistence lands in Phase 1 §27.)*
+- [x] Auth flow covered by integration tests; tokens rotate and revoke correctly. *(Phase 0 used an in-memory store; Postgres persistence landed in the Phase 1 foundation commit.)*
 - [ ] A failure in staging is visible in logs, traces, and Sentry. *(Structured logs + request ids added; full traces/metrics in Phase 1–3.)*
 - [x] No secrets in the repo (`git grep` + secret scan clean).
 
