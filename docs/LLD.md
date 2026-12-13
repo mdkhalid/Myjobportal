@@ -237,6 +237,7 @@ class ClaimValidator:
 - Tools are the only way the agent touches data; unknown job IDs are rejected on persist.
 - Bounded steps/budget; every step persists to `agent_steps`.
 - Full design: [AGENT.md §3, §8](./AGENT.md#3-matching-agent).
+- **Implemented (2026-12-14):** deterministic planner behind `app/modules/agent/` (`tools.py`, `evidence.py`, `service.py`); ≤8 steps, ≤40 evaluations; evidence = exact spans + confirmed fact IDs with deterministic fallback; `agent_runs`/`agent_steps` audit (migration `phase2_003`). LLM planning/rerank deferred behind the same tools.
 
 ### 2.12 batches
 
@@ -254,6 +255,7 @@ class BatchService:
 - Preflight drops expired/already-applied/dismissed jobs and enforces batch caps and quotas.
 - Per-item stage machine; generation parallel, apply serialized per user per domain.
 - Full design: [AGENT.md §7](./AGENT.md#7-batch-orchestration-and-progress).
+- **Implemented (2026-12-14):** generation-only batches in `app/modules/batches/` (migration `phase2_004`): pure preflight (`preflight.py`, exclusions + 25/50 caps), items `queued → generating_resume → generated/failed`, per-item isolation, counters, `batch.*` SSE events, pause(draft/queued)/resume/cancel/retry, budget-ceiling check. Execution is inline per the Phase 1 pattern; apply stages after `generated` and async worker execution are deferred.
 
 ### 2.13 portals
 
@@ -277,6 +279,7 @@ class PortalAdapter(Protocol):
 - Allowlist enforced before navigation; credentials/session refs only in vault.
 - Handoff payload supports OTP, CAPTCHA-complete signal, ToS acceptance, and free-text answers.
 - Adapter registry is versioned; drift marks it degraded and alerts ops.
+- **Implemented (2026-12-14):** allowlist/consent/accounts in `app/modules/portals/` (migration `phase2_005`; `require_enabled_adapter` guard, seeded Greenhouse/Lever/Ashby with `tos_review_status: not_recorded`, admin kill switch) and dry-run apply attempts in `app/modules/agent/apply_service.py` (migration `phase2_006`): pre-submit checklist, idempotent attempts, canonical filling (facts → handoff → consented answers), provenance evidence, sensitive-value refusal. Browser driver, live view, vault encryption, and real submission are deferred — real runs park at `awaiting_user` (`browser_worker_not_configured`), dry runs stop at `filling` with `submitted: false`.
 - Full design: [AGENT.md §4](./AGENT.md#4-apply-agent-browser-automation).
 
 ### 2.14 memory
@@ -295,6 +298,7 @@ class MemoryService:
 - Only confirmed facts enter generation; unconfirmed facts are drafts.
 - Retrieval enforces `user_id`; per-user vector namespace; no cross-user queries.
 - Full design: [AGENT.md §5, §6](./AGENT.md#5-user-memory-and-training).
+- **Implemented (2026-12-14):** facts + answer bank in `app/modules/memory/` (migrations `phase2_001`/`phase2_002`): superseding versioned facts (one active row per `(user_id, fact_key)` via partial unique index + deferred self-FK), resume/profile sync hooks, conflict guard (confirmed user edits win), whole-chain forget, provenance/export, canonical question keys with confirmed+consented reuse gating. Embeddings are stored null (no vector retrieval yet — deterministic token similarity instead); `learn_from_feedback` and global RLS are deferred (queries are `user_id`-scoped today, IDOR-tested).
 
 ## 3. Database design
 

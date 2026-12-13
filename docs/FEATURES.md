@@ -577,3 +577,35 @@ Acceptance criteria
 - AuthZ verified for every new endpoint (no IDOR).
 - Feature flag wrapped if risky; rollback path documented.
 - Docs updated (API/LLD/FEATURES) and reviewed.
+
+## 12. Implementation status (2026-12-14)
+
+Phase 0–1 features are implemented as recorded in the phase notes. Phase 2 backend slices landed this session; criteria above remain the target contract — statuses below call out partial/deferred parts honestly rather than ticking boxes.
+
+| Feature | Status |
+|---|---|
+| F-JOB-04 | Implemented; job-detail 500 fixed (`cda9942`) with regression test |
+| F-MEM-01 | ✅ Implemented (versioning, provenance, confirmation; sync is upsert-only — keys absent from a later parse are left for the user to forget) |
+| F-MEM-02 | ✅ Implemented with deterministic token similarity; embeddings stored null until an embedding provider exists |
+| F-MEM-03 | ⬜ Not implemented (preference learning) |
+| F-MEM-04 | ✅ Facts/answers view/edit/confirm/forget implemented; export is synchronous JSON (async ZIP deferred); learning toggle arrives with F-MEM-03 |
+| F-MEM-05 | Partial: every query scoped by `user_id` + IDOR tests (404 cross-user); Postgres RLS/`SET LOCAL app.user_id` not yet enabled |
+| F-AGT-01 | Partial: bounded tool-only loop implemented with a **deterministic** planner; LLM tool-choice deferred behind the same tools |
+| F-AGT-02 | ✅ Implemented (exact-span + confirmed-fact validation; invalid → deterministic fallback) |
+| F-AGT-03 | Partial: run/step audit persisted and user-readable via `GET /agent/match-runs/{id}`; admin inspection UI deferred |
+| F-AGT-04 | ⬜ Not implemented (clarification requests) |
+| F-GEN-09 | ✅ Generation-only batch implemented; apply-after-generate is the portal slice |
+| F-BATCH-01 | ✅ Implemented (selected/all snapshot; default 25, hard cap 50, `over_limit` reported) |
+| F-BATCH-02 | Partial: exclusions/portals/cost reported and budget ceiling enforced; per-plan quota (`402`) not implemented |
+| F-BATCH-03 | Partial: generation stages + per-item SSE implemented; apply stages (`preparing`→`submitted`) deferred to the browser worker |
+| F-BATCH-04 | Partial: pause (draft/queued only — execution is inline), resume, cancel, retry implemented |
+| F-BATCH-05 | Partial: per-batch ceiling check implemented at $0/item deterministic cost; daily/per-adapter caps deferred |
+| F-PORT-01 | Partial: allowlist guard + instant disable implemented; per-adapter ToS review still `not_recorded` for pilot adapters |
+| F-PORT-02 | Partial: deterministic canonical filling (facts → answer bank) implemented for dry runs; live-page filling deferred |
+| F-PORT-03 | ⬜ Not implemented (connect records `needs_login` only; no account creation, no distinct `auto_create_accounts` consent check yet) |
+| F-PORT-04 | Partial: unknown-field handoff implemented (sensitive OTP/CAPTCHA/password values refused at the API); live-view OTP/CAPTCHA/ToS deferred |
+| F-PORT-05 | Partial: evidence (fields/checklist/unknowns) recorded and duplicate attempts prevented by unique key + checklist; screenshots/confirmation detection deferred |
+| F-PORT-06 | Partial: only vault references stored and purged on revoke; envelope encryption/session reuse deferred |
+| F-APP-05 | Partial: dry-run only — real submission blocked (`browser_worker_not_configured`) until the browser worker lands |
+| F-ADM-06 | Partial: list + instant enable/disable implemented (`/admin/portals`); canary/drift metrics deferred |
+| F-ADM-07 | Partial: consent state (`GET /consents`) and agent audit (user-scoped) implemented; admin console/break-glass deferred |

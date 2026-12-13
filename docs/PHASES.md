@@ -109,6 +109,7 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4 
 - Resume parsing runs inline with a recorded `task_runs` row; the ARQ worker entrypoint (`app.workers.arq_settings`) is ready for async offload.
 - Local storage backend is used outside prod; S3 backend is wired for `ENV=prod`.
 - Host Postgres uses port 15432 to avoid colliding with a native Postgres on 5432.
+- Job detail (`GET /jobs/{id}`) returned 500 for every job (`selectinload` on the scalar `source_id` column); fixed with a regression test (`cda9942`, 2026-12-14).
 
 ### Explicitly out of scope
 Cover letters (basic deterministic version included), saved-search alerts, browser automation, account creation, memory, resume styles beyond one template, billing, multi-language.
@@ -322,18 +323,18 @@ Do **not** start unattended/scheduled automation, billing, or the employer porta
 | Profile & preferences | — | ✅ | — | — | — | — |
 | Job ingestion (India + international) | research | ✅ | normalize/health | incremental | more sources | — |
 | Search, region & filters | — | ✅ | tune | scale | — | — |
-| Matching (deterministic + LLM) | spike | ✅ | agent + evidence | incremental | — | — |
+| Matching (deterministic + LLM) | spike | ✅ | ✅ deterministic agent + evidence (LLM deferred) | incremental | — | — |
 | Tailored resume + PDF | spike | ✅ | styles/diff | — | — | — |
-| Cover letter | — | — | ✅ | — | — | — |
+| Cover letter | — | basic | target (basic deterministic exists) | — | — | — |
 | Batch generation | — | — | ✅ | scale | — | — |
-| Batch apply (one-click) | feasibility | — | ✅ pilot (1–3 ATS) | broader adapters | unattended | — |
+| Batch apply (one-click) | feasibility | — | dry-run only (pilot pending browser worker) | broader adapters | unattended | — |
 | Account creation + handoff | research | — | ✅ consented | harden | broader | — |
-| Memory (facts/answers/preferences) | — | — | ✅ | retention/export | — | — |
+| Memory (facts/answers/preferences) | — | — | ✅ facts+answers (learning/RLS pending) | retention/export | — | — |
 | Apply assist + tracker | — | ✅ | batch + timeline | reminders | — | — |
 | SSE + notifications | — | ✅ | batch/handoff events | — | push | — |
 | Saved searches + alerts | — | — | ✅ | — | — | — |
-| Admin console | — | basic | ✅ adapters/consents | scale | — | — |
-| Quotas/billing | — | basic limits | cost controls | — | ✅ | — |
+| Admin console | — | basic | adapters/consents API (console UI deferred) | scale | — | — |
+| Quotas/billing | — | basic limits | budget ceiling ($0 deterministic cost) | — | ✅ | — |
 | Observability | ✅ | dashboards | browser/adapter cost | SLOs/on-call | — | — |
 | Security/GDPR | baseline | authz tests | RLS/vault/claim gate | pen test/export | — | — |
 | Intelligence features | — | — | skill gaps | — | — | ✅ |
