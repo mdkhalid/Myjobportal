@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.errors import ApiError, api_error_handler
 from app.core.logging import configure_logging, get_logger
 from app.modules.auth.router import router as auth_router
+from app.modules.resumes.router import router as resumes_router
 from app.modules.users.router import router as users_router
 
 logger = get_logger(__name__)
@@ -61,6 +62,7 @@ def create_app() -> FastAPI:
 
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
+    app.include_router(resumes_router, prefix="/api/v1")
     return app
 
 
