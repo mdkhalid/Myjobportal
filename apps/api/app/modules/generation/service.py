@@ -110,7 +110,7 @@ async def request_generation(
             "skills": skills_list,
         }
 
-    validation = validate_tailored(master, output)
+    validation = validate_tailored(master, output, job_title=job.title)
     generation.validation = validation
     if not validation.get("passed"):
         generation.status = GenStatus.failed

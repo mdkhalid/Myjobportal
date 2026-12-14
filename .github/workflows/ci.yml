@@ -25,6 +25,8 @@ jobs:
         run: ruff check app tests
       - name: Typecheck
         run: mypy app
+      - name: Claim/factuality eval gate (unsupported claims must be 0)
+        run: python -m tests.run_claim_eval
       - name: Test
         run: pytest -q
 
