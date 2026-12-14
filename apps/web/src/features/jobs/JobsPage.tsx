@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { api } from "../../lib/api";
@@ -64,6 +64,14 @@ export function JobsPage() {
         </button>
       </form>
 
+      <SavedSearchesCard
+        filters={{
+          ...(q ? { q } : {}),
+          ...(region !== "both" ? { region } : {}),
+          ...(remoteType ? { remote_type: remoteType } : {}),
+        }}
+      />
+
       {jobsQuery.isLoading ? <p className="muted">Loading jobs…</p> : null}
       {jobsQuery.isError ? <p className="error">Could not load jobs. Try again.</p> : null}
 
@@ -93,6 +101,195 @@ export function JobsPage() {
         ) : null}
       </div>
     </section>
+  );
+}
+
+function SavedSearchesCard({ filters }: { filters: Record<string, string> }) {
+  const queryClient = useQueryClient();
+  const [name, setName] = useState("");
+  const [minScore, setMinScore] = useState("70");
+  const [alertsEnabled, setAlertsEnabled] = useState(true);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const searchesQuery = useQuery({
+    queryKey: ["saved-searches"],
+    queryFn: () => api.listSavedSearches(),
+  });
+
+  const invalidate = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["saved-searches"] });
+    await queryClient.invalidateQueries({ queryKey: ["notifications"] });
+  };
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      api.createSavedSearch({
+        name,
+        filters,
+        min_score: Number(minScore) || 0,
+        alerts_enabled: alertsEnabled,
+      }),
+    onSuccess: async () => {
+      setName("");
+      setMessage("Saved search created. Evaluate it now or wait for the scheduled check.");
+      await invalidate();
+    },
+    onError: (err) =>
+      setMessage(err instanceof Error ? err.message : "Could not save this search."),
+  });
+
+  const evaluateMutation = useMutation({
+    mutationFn: (id: string) => api.evaluateSavedSearch(id),
+    onSuccess: async (result) => {
+      setMessage(
+        `${result.candidates} candidate(s) at/above threshold, ${result.alerted} new alert(s).`,
+      );
+      await invalidate();
+    },
+    onError: (err) => setMessage(err instanceof Error ? err.message : "Evaluation failed."),
+  });
+
+  const evaluateAllMutation = useMutation({
+    mutationFn: () => api.evaluateAllSavedSearches(),
+    onSuccess: async (result) => {
+      setMessage(
+        `Evaluated ${result.searches_evaluated} saved search(es): ${result.alerted} new alert(s).`,
+      );
+      await invalidate();
+    },
+    onError: (err) => setMessage(err instanceof Error ? err.message : "Evaluation failed."),
+  });
+
+  const patchMutation = useMutation({
+    mutationFn: (args: { id: string; alerts_enabled: boolean }) =>
+      api.patchSavedSearch(args.id, { alerts_enabled: args.alerts_enabled }),
+    onSuccess: async () => invalidate(),
+    onError: (err) => setMessage(err instanceof Error ? err.message : "Update failed."),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => api.deleteSavedSearch(id),
+    onSuccess: async () => invalidate(),
+    onError: (err) => setMessage(err instanceof Error ? err.message : "Delete failed."),
+  });
+
+  return (
+    <div className="card">
+      <div className="row between">
+        <h2>Saved searches &amp; alerts</h2>
+        <button
+          type="button"
+          className="button secondary small"
+          disabled={evaluateAllMutation.isPending}
+          onClick={() => evaluateAllMutation.mutate()}
+        >
+          Evaluate all now
+        </button>
+      </div>
+      <p className="muted">
+        Alerts fire (deduped, in-app) when a match at/above the minimum score satisfies the
+        saved filters. The worker also evaluates every 30 minutes.
+      </p>
+      {message ? (
+        <p className="notice" role="status">
+          {message}
+        </p>
+      ) : null}
+      <form
+        className="filters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          createMutation.mutate();
+        }}
+      >
+        <label>
+          Name
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Remote backend 70+"
+            required
+          />
+        </label>
+        <label>
+          Minimum score
+          <input
+            type="number"
+            min={0}
+            max={100}
+            value={minScore}
+            onChange={(e) => setMinScore(e.target.value)}
+          />
+        </label>
+        <label>
+          <span>
+            <input
+              type="checkbox"
+              checked={alertsEnabled}
+              onChange={(e) => setAlertsEnabled(e.target.checked)}
+            />{" "}
+            Alerts enabled
+          </span>
+        </label>
+        <button type="submit" className="button secondary small" disabled={createMutation.isPending}>
+          Save current filters
+        </button>
+      </form>
+
+      <div className="list" style={{ marginTop: "1rem" }}>
+        {searchesQuery.data?.items.map((search) => (
+          <article key={search.id} className="row-card">
+            <div>
+              <strong>{search.name}</strong>{" "}
+              <span className="muted">
+                ≥{search.min_score}% ·{" "}
+                {Object.entries(search.filters)
+                  .map(([k, v]) => `${k}=${String(v)}`)
+                  .join(", ") || "any filters"}
+                {search.last_run_at
+                  ? ` · last run ${new Date(search.last_run_at).toLocaleDateString()}`
+                  : ""}
+              </span>
+            </div>
+            <div className="actions left">
+              <span className={search.alerts_enabled ? "chip" : "chip warn"}>
+                {search.alerts_enabled ? "alerts on" : "alerts off"}
+              </span>
+              <button
+                type="button"
+                className="button secondary small"
+                disabled={evaluateMutation.isPending}
+                onClick={() => evaluateMutation.mutate(search.id)}
+              >
+                Evaluate
+              </button>
+              <button
+                type="button"
+                className="button secondary small"
+                disabled={patchMutation.isPending}
+                onClick={() =>
+                  patchMutation.mutate({ id: search.id, alerts_enabled: !search.alerts_enabled })
+                }
+              >
+                {search.alerts_enabled ? "Turn alerts off" : "Turn alerts on"}
+              </button>
+              <button
+                type="button"
+                className="button secondary small"
+                disabled={deleteMutation.isPending}
+                onClick={() => deleteMutation.mutate(search.id)}
+              >
+                Delete
+              </button>
+            </div>
+          </article>
+        ))}
+        {searchesQuery.data && searchesQuery.data.items.length === 0 ? (
+          <p className="muted">No saved searches yet.</p>
+        ) : null}
+        {searchesQuery.isError ? <p className="error">Could not load saved searches.</p> : null}
+      </div>
+    </div>
   );
 }
 

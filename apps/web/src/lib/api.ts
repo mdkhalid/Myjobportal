@@ -328,6 +328,24 @@ export interface ApplyAttemptOut {
   updated_at: string | null;
 }
 
+export interface SavedSearchOut {
+  id: string;
+  name: string;
+  filters: Record<string, unknown>;
+  min_score: number;
+  alerts_enabled: boolean;
+  last_run_at: string | null;
+  created_at: string | null;
+}
+
+export interface EvaluateOut {
+  saved_search_id: string;
+  candidates: number;
+  alerted: number;
+  job_ids: string[];
+  last_run_at: string | null;
+}
+
 export interface SkillGapsOut {
   items: Array<{ skill: string; count: number }>;
   matches_considered: number;
@@ -560,6 +578,35 @@ export const api = {
   listAgentRuns: () => apiFetch<AgentRunOut[]>("/api/v1/agent/match-runs"),
   getAgentRun: (id: string) => apiFetch<AgentRunDetailOut>(`/api/v1/agent/match-runs/${id}`),
   getSkillGaps: () => apiFetch<SkillGapsOut>("/api/v1/matches/skill-gaps"),
+  listSavedSearches: () =>
+    apiFetch<{ items: SavedSearchOut[] }>("/api/v1/searches/saved"),
+  createSavedSearch: (payload: {
+    name: string;
+    filters?: Record<string, unknown>;
+    min_score?: number;
+    alerts_enabled?: boolean;
+  }) =>
+    apiFetch<SavedSearchOut>("/api/v1/searches/saved", {
+      method: "POST",
+      body: JSON.stringify({ filters: {}, min_score: 70, alerts_enabled: true, ...payload }),
+    }),
+  patchSavedSearch: (
+    id: string,
+    patch: Partial<{ name: string; filters: Record<string, unknown>; min_score: number; alerts_enabled: boolean }>,
+  ) =>
+    apiFetch<SavedSearchOut>(`/api/v1/searches/saved/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteSavedSearch: (id: string) =>
+    apiFetch<void>(`/api/v1/searches/saved/${id}`, { method: "DELETE" }),
+  evaluateSavedSearch: (id: string) =>
+    apiFetch<EvaluateOut>(`/api/v1/searches/saved/${id}/evaluate`, { method: "POST" }),
+  evaluateAllSavedSearches: () =>
+    apiFetch<{ searches_evaluated: number; candidates: number; alerted: number }>(
+      "/api/v1/searches/saved/evaluate-all",
+      { method: "POST" },
+    ),
   createApplyAttempt: (batchId: string, itemId: string, dryRun = true) =>
     apiFetch<ApplyAttemptOut>("/api/v1/agent/apply/attempts", {
       method: "POST",

@@ -24,6 +24,7 @@ from app.modules.portals.router import admin_router as portals_admin_router
 from app.modules.portals.router import consents_router
 from app.modules.portals.router import router as portals_router
 from app.modules.resumes.router import router as resumes_router
+from app.modules.saved_searches.router import router as saved_searches_router
 from app.modules.users.router import router as users_router
 
 logger = get_logger(__name__)
@@ -89,6 +90,7 @@ def create_app() -> FastAPI:
     app.include_router(portals_router, prefix="/api/v1")
     app.include_router(consents_router, prefix="/api/v1")
     app.include_router(portals_admin_router, prefix="/api/v1")
+    app.include_router(saved_searches_router, prefix="/api/v1")
     return app
 
 

@@ -242,6 +242,9 @@ class User(Base):
     preference_signals: Mapped[list[PreferenceSignal]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    saved_search_alerts: Mapped[list[SavedSearchAlert]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class UserProfile(Base):
@@ -661,6 +664,46 @@ class SavedSearch(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="saved_searches")
+    alerts: Mapped[list[SavedSearchAlert]] = relationship(
+        back_populates="saved_search", cascade="all, delete-orphan"
+    )
+
+
+class SavedSearchAlert(Base):
+    """One deduped new-match alert per (saved search, job)."""
+
+    __tablename__ = "saved_search_alerts"
+    __table_args__ = (
+        UniqueConstraint("saved_search_id", "job_id", name="uq_saved_search_alerts_search_job"),
+    )
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    saved_search_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("saved_searches.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    job_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    match_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("matches.id", ondelete="SET NULL"), nullable=True
+    )
+    notification_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("notifications.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="saved_search_alerts")
+    saved_search: Mapped[SavedSearch] = relationship(back_populates="alerts")
 
 
 class UserFact(Base):
