@@ -598,15 +598,15 @@ Phase 0–1 features are implemented as recorded in the phase notes. Phase 2 bac
 | F-GEN-09 | ✅ Generation-only batch implemented; apply-after-generate is the portal slice |
 | F-BATCH-01 | ✅ Implemented (selected/all snapshot; default 25, hard cap 50, `over_limit` reported) |
 | F-BATCH-02 | Partial: exclusions/portals/cost reported and budget ceiling enforced; per-plan quota (`402`) not implemented |
-| F-BATCH-03 | Partial: generation stages + per-item SSE implemented; apply stages (`preparing`→`submitted`) deferred to the browser worker |
+| F-BATCH-03 | Partial: generation stages + per-item SSE implemented; apply stages execute via the guarded browser driver when configured+reviewed (dry-run default), streaming live view deferred |
 | F-BATCH-04 | Partial: pause (draft/queued only — execution is inline), resume, cancel, retry implemented |
 | F-BATCH-05 | Partial: per-batch ceiling check implemented at $0/item deterministic cost; daily/per-adapter caps deferred |
 | F-PORT-01 | Partial: allowlist guard + instant disable implemented; per-adapter ToS review still `not_recorded` for pilot adapters |
-| F-PORT-02 | Partial: deterministic canonical filling (facts → answer bank) implemented for dry runs; live-page filling deferred |
+| F-PORT-02 | Partial: deterministic canonical filling (facts → answer bank) + live-page filling by the guarded driver implemented; per-line upload uses only the generated PDF (driver-level upload wiring lands with the first reviewed adapter) |
 | F-PORT-03 | ⬜ Not implemented (connect records `needs_login` only; no account creation, no distinct `auto_create_accounts` consent check yet) |
-| F-PORT-04 | Partial: unknown-field handoff implemented (sensitive OTP/CAPTCHA/password values refused at the API); live-view OTP/CAPTCHA/ToS deferred |
-| F-PORT-05 | Partial: evidence (fields/checklist/unknowns) recorded and duplicate attempts prevented by unique key + checklist; screenshots/confirmation detection deferred |
-| F-PORT-06 | Partial: only vault references stored and purged on revoke; envelope encryption/session reuse deferred |
-| F-APP-05 | Partial: dry-run only — real submission blocked (`browser_worker_not_configured`) until the browser worker lands |
+| F-PORT-04 | Partial: unknown-field + blocker (OTP/CAPTCHA/password/ToS) handoff parks at `awaiting_user` with `batch.handoff_required`; sensitive values refused at the API; streaming live view deferred (no live_view_url yet) |
+| F-PORT-05 | Partial: evidence (fields/checklist/unknowns/browser steps/screenshot/confirmation hash) recorded, duplicates prevented; submitted only on explicit confirmation (ambiguous = failed needs-review). Screenshot storage failures never un-submit a confirmed attempt |
+| F-PORT-06 | Partial: only vault references stored and purged on revoke; envelope encryption/session reuse deferred (driver runs without stored credentials) |
+| F-APP-05 | Partial: guarded driver execution implemented behind `FEATURE_BROWSER_WORKER` + ToS-reviewed adapter + `auto_apply` consent; seeded pilots are unreviewed so live pilot still blocked (`adapter_tos_not_reviewed` / `browser_worker_not_configured`) |
 | F-ADM-06 | Partial: list + instant enable/disable implemented (`/admin/portals`); canary/drift metrics deferred |
 | F-ADM-07 | Partial: consent state (`GET /consents`) and agent audit (user-scoped) implemented; admin console/break-glass deferred |

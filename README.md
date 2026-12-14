@@ -150,7 +150,16 @@ pnpm build
   disabled (`POST /memory/preferences/toggle`, mirrored to the
   `memory_learning` consent), and forgotten (`DELETE /memory/preferences`);
   no cross-user learning. Global de-identified aggregates are not built yet.
-- Next in Phase 2: browser worker + live-view handoff on reviewed adapters
-  (still blocked on per-adapter ToS/legal review), then the Phase 2 frontend.
+- [x] Browser worker driver (F-PORT-02/04/05 execution slice): Playwright-backed
+  driver behind `FEATURE_BROWSER_WORKER` (optional `browser` extra) with a
+  fail-closed egress allowlist, sensitive-field skipping, OTP/CAPTCHA/password/
+  ToS blocker detection (parks at `awaiting_user`), and confirmation-hash
+  detection (ambiguous outcomes fail as needs-review, never submitted).
+  Real runs also require a ToS-**reviewed** adapter — seeded pilots are still
+  `not_recorded`, so no live submission can run yet; confirmed submissions
+  record screenshot evidence and create the submitted `auto` application.
+  The streaming live view itself remains deferred.
+- Next in Phase 2: per-adapter ToS/legal review (human gate for any live
+  pilot), then live-view streaming and the Phase 2 frontend.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
