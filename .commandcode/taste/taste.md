@@ -1,1 +1,2 @@
 - Prefers work to be committed incrementally during multi-step implementation tasks ("keep committing") rather than left uncommitted until prompted. Confidence: 0.7
+- Prefers related documentation to be kept updated alongside implementation work for future use, rather than leaving docs stale until later. Confidence: 0.8
