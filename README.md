@@ -173,8 +173,15 @@ pnpm build
   are distinct generations), selectable in the Generate page and via batch
   options. Content is identical across styles — layout only, all
   ATS-parseable single-column.
+- [x] Saved searches + new-match alerts (F-SEARCH-01/02, migration
+  `phase2_009`): CRUD at `/searches/saved` with validated job-search filters
+  and a minimum match score; evaluation alerts (deduped per search+job in
+  `saved_search_alerts`, dismissed matches excluded) via in-app
+  `saved_search.match` notifications, manually, per-search, or from the ARQ
+  worker cron (every 30 min). Jobs page has a saved-searches panel. Email
+  digests/quiet hours remain deferred (no mail provider wired).
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
-  pilot), streaming live view, then the remaining hardening/product items
-  (RLS enablement, adversarial eval gate, saved-search alerts).
+  pilot), streaming live view, then the remaining hardening items
+  (RLS enablement, adversarial eval gate).
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

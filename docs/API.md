@@ -166,6 +166,12 @@ Query params:
 ### GET `/jobs/{id}`
 Job detail incl. sanitized `description_html`, `apply_url`, `source`, `first_seen_at`, and (if a match exists) `match` summary.
 
+### Saved searches (implemented 2026-12-14)
+- `POST /searches/saved` `{name, filters: {q, region, country, remote_type, employment_type, seniority, salary_min, posted_within_days}, min_score, alerts_enabled}` → `201`. Unknown/invalid filters → `422`.
+- `GET /searches/saved` · `PATCH /searches/saved/{id}` · `DELETE /searches/saved/{id}` → cross-user `404`.
+- `POST /searches/saved/{id}/evaluate` → `{saved_search_id, candidates, alerted, job_ids, last_run_at}`: matches ≥ `min_score` satisfying filters (dismissed excluded) alert once per job (deduped); disabled alerts preview with `alerted: 0` and consume nothing. Notifications: type `saved_search.match`.
+- `POST /searches/saved/evaluate-all` → caller-scoped totals `{searches_evaluated, candidates, alerted}`. The ARQ worker also evaluates all enabled searches every 30 minutes.
+
 ### POST `/jobs/{id}/save` → `204`
 ### DELETE `/jobs/{id}/save` → `204`
 ### POST `/jobs/{id}/dismiss` → `204`

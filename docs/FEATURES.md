@@ -611,5 +611,7 @@ Phase 0–1 features are implemented as recorded in the phase notes. Phase 2 bac
 | F-ADM-06 | Partial: list + instant enable/disable implemented (`/admin/portals`) with admin console UI (`/app/admin`); canary/drift metrics deferred |
 | F-ADM-07 | Partial: consent state (`GET /consents`, Portals page) and agent audit (user-scoped, Matches page) implemented; admin-wide consent/audit console and break-glass deferred |
 | F-GEN-06 | ✅ Implemented (migration `phase2_008`): classic/modern/compact persisted per generation, validated, in idempotency key; honored in single + batch generation; Generate page picker. Identical content across styles |
+| F-SEARCH-01 | ✅ Implemented (migration `phase2_009` groundwork existed): saved-search CRUD at `/searches/saved` with validated filters + min score; Jobs-page panel |
+| F-SEARCH-02 | ✅ Implemented: manual/per-search/evaluate-all + ARQ cron (30 min) evaluation, threshold-gated, deduped per search+job via `saved_search_alerts`, in-app notifications. Email digests/quiet hours ⬜ deferred (F-NOTIF-03/04) |
 | F-BATCH-03 (UI) | ✅ Batch control room shipped (`/app/batches`): preflight, lifecycle, retry, per-item attempts + handoff; SSE invalidation on `batch.*` events |
 | F-PORT-01/04 (UI) | ✅ Portals page shipped (`/app/portals`): connect/revoke + consent controls; live view still not wired (explicit messaging) |
