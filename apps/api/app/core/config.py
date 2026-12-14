@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     batch_hard_cap: int = 50
 
     feature_auto_apply: bool = False
+    feature_browser_worker: bool = False
+    browser_worker_timeout_seconds: int = 120
     feature_account_creation: bool = False
     feature_saved_search_alerts: bool = True
     feature_agent_memory: bool = True

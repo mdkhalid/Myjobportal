@@ -1,14 +1,17 @@
 """Apply attempts: pre-submit checklist, dry-run filling, human handoff.
 
-No browser worker is wired in this environment, so attempts never fake a
-submission: dry runs fill deterministically and stop; real runs with
-complete fields still stop at ``awaiting_user`` with an explicit
-``browser_worker_not_configured`` block. Live submission lands with the
-browser worker slice behind the same checklist/idempotency/evidence.
+Real runs execute through the browser worker driver only when every gate
+passes: feature flag + driver installed, adapter allowlisted **and**
+ToS-reviewed, ``auto_apply`` consent, generated PDF, no duplicate. Until
+then attempts never fake a submission: dry runs fill deterministically and
+stop; real runs without a configured worker park at ``awaiting_user`` with
+an explicit ``browser_worker_not_configured`` block. A driver outcome only
+counts as submitted with an explicit confirmation hash in the evidence.
 """
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
@@ -19,19 +22,34 @@ from sqlalchemy.orm import selectinload
 from app.core.errors import ApiError
 from app.db.models import (
     Application,
+    ApplicationEvent,
     ApplyAttempt,
     ApplyStage,
+    AppMethod,
+    AppStatus,
     Batch,
     BatchItem,
+    Company,
     Generation,
     GenStatus,
     Job,
+    Match,
+    MatchStatus,
     PortalAdapter,
     Resume,
     User,
 )
+from app.integrations.browser.driver import (
+    BrowserDriver,
+    BrowserGuardError,
+    BrowserUnavailableError,
+    DriverResult,
+    get_browser_driver,
+)
+from app.integrations.storage import get_storage
 from app.modules.agent.schemas import ApplyAttemptOut
 from app.modules.batches.service import _publish, _recount
+from app.modules.memory.preferences import record_preference_signal
 from app.modules.memory.service import (
     confirm_answer,
     create_answer,
@@ -107,6 +125,7 @@ async def _checklist(
     adapter: PortalAdapter | None,
     *,
     dry_run: bool,
+    driver_configured: bool = False,
 ) -> tuple[dict[str, Any], list[str]]:
     checks: dict[str, Any] = {}
     violations: list[str] = []
@@ -153,14 +172,25 @@ async def _checklist(
 
     if dry_run:
         checks["auto_apply_consent"] = True
+        checks["adapter_tos_reviewed"] = True
+        checks["browser_worker_configured"] = True
     elif adapter is not None:
         checks["auto_apply_consent"] = await has_consent(
             db, str(user.id), "auto_apply", str(adapter.id)
         )
         if not checks["auto_apply_consent"]:
             violations.append("auto_apply_consent_required")
+        # Real navigation/submission requires a documented ToS/legal review;
+        # seeded pilot adapters record `not_recorded` and stay dry-run only.
+        tos_status = str(dict(adapter.config or {}).get("tos_review_status") or "")
+        checks["adapter_tos_reviewed"] = tos_status == "reviewed"
+        if not checks["adapter_tos_reviewed"]:
+            violations.append("adapter_tos_not_reviewed")
+        checks["browser_worker_configured"] = driver_configured
     else:
         checks["auto_apply_consent"] = False
+        checks["adapter_tos_reviewed"] = False
+        checks["browser_worker_configured"] = driver_configured
 
     return checks, violations
 
@@ -190,6 +220,71 @@ async def _build_fields(
     return fields, missing_required(fields)
 
 
+async def _store_screenshot(user: User, attempt: ApplyAttempt, result: DriverResult) -> str | None:
+    """Persist driver screenshot evidence; never fail a real submission on it."""
+    if not result.screenshot:
+        return None
+    key = f"users/{user.id}/apply-evidence/{attempt.id}.png"
+    try:
+        await get_storage().put(key, result.screenshot)
+        return key
+    except Exception:
+        return None
+
+
+async def _record_submitted_effects(
+    db: AsyncSession, user: User, item: BatchItem, job: Job, attempt: ApplyAttempt
+) -> None:
+    """Create/update the tracker application and match state after a confirmed submit."""
+    application = await db.scalar(
+        select(Application)
+        .where(Application.user_id == user.id, Application.job_id == job.id)
+        .order_by(Application.created_at.desc())
+    )
+    now = datetime.now(timezone.utc)
+    if application is None:
+        application = Application(
+            id=str(uuid4()),
+            user_id=str(user.id),
+            job_id=str(job.id),
+            resume_id=str(item.resume_id) if item.resume_id else None,
+            generation_id=str(item.generation_id) if item.generation_id else None,
+            status=AppStatus.submitted,
+            method=AppMethod.auto,
+            applied_at=now,
+        )
+        db.add(application)
+        await db.flush()
+    else:
+        application.status = AppStatus.submitted
+        application.method = AppMethod.auto
+        application.applied_at = now
+    item.application_id = str(application.id)
+    db.add(
+        ApplicationEvent(
+            application_id=str(application.id),
+            type="submitted",
+            payload={
+                "attempt_id": str(attempt.id),
+                "method": "auto",
+                "confirmation_hash": dict(attempt.evidence or {}).get("confirmation_hash"),
+            },
+        )
+    )
+
+    match = await db.scalar(
+        select(Match).where(Match.user_id == user.id, Match.job_id == job.id)
+    )
+    if match is not None:
+        match.status = MatchStatus.applied
+    company_name = None
+    if job.company_id:
+        company = await db.get(Company, job.company_id)
+        company_name = company.name if company else None
+    await record_preference_signal(db, user, job, "applied", company_name=company_name)
+    await db.flush()
+
+
 async def _fill_and_stage(
     db: AsyncSession,
     user: User,
@@ -198,8 +293,9 @@ async def _fill_and_stage(
     attempt: ApplyAttempt,
     *,
     dry_run: bool,
+    driver: BrowserDriver | None = None,
 ) -> None:
-    """Fill fields and park the attempt at the correct stage. Commits."""
+    """Fill fields, optionally execute via the browser driver. Commits."""
     evidence = _evidence(attempt)
     fields, unknown = await _build_fields(db, user, evidence)
     evidence["fields"] = fields
@@ -219,13 +315,80 @@ async def _fill_and_stage(
         evidence["dry_run_complete"] = True
         item.stage = ApplyStage.filling
         item.message = "Dry run complete — fields filled, not submitted"
-    else:
-        # Never fake a submission: the browser worker is not wired yet.
+    elif driver is None:
+        # Never fake a submission: without a configured worker, park explicitly.
         attempt.stage = ApplyStage.awaiting_user
         attempt.error = "browser_worker_not_configured"
         evidence["submission_blocked"] = "browser_worker_not_configured"
+        evidence["submitted"] = False
         item.stage = ApplyStage.awaiting_user
         item.message = "Browser worker is not configured; submission blocked"
+    else:
+        job = await db.get(Job, str(item.job_id))
+        assert job is not None
+        domain = str(evidence.get("domain") or normalize_domain(job.apply_url))
+        result: DriverResult | None = None
+        try:
+            result = await driver.run_apply(
+                url=job.apply_url, domain=domain, fields=fields, submit=True
+            )
+        except BrowserUnavailableError:
+            attempt.stage = ApplyStage.awaiting_user
+            attempt.error = "browser_worker_not_configured"
+            evidence["submission_blocked"] = "browser_worker_not_configured"
+            evidence["submitted"] = False
+            item.stage = ApplyStage.awaiting_user
+            item.message = "Browser worker is not configured; submission blocked"
+        except BrowserGuardError:
+            attempt.stage = ApplyStage.failed
+            attempt.error = "browser_guard_blocked"
+            evidence["submitted"] = False
+            item.stage = ApplyStage.failed
+            item.message = "Browser navigation blocked by allowlist guard"
+            item.error = "browser_guard_blocked"
+
+        if result is not None:
+            screenshot_key = await _store_screenshot(user, attempt, result)
+            evidence["browser"] = {
+                "outcome": result.outcome,
+                "reason": result.reason,
+                "blocker": result.blocker,
+                "confirmation_hash": result.confirmation_hash,
+                "final_url": result.final_url,
+                "steps": list(result.steps),
+                "filled_fields": list(result.filled_fields),
+                "screenshot_key": screenshot_key,
+            }
+            if screenshot_key:
+                attempt.browser_ref = screenshot_key
+            if result.outcome == "submitted":
+                evidence["submitted"] = True
+                evidence["confirmation_hash"] = result.confirmation_hash
+                attempt.evidence = dict(evidence)
+                await _record_submitted_effects(db, user, item, job, attempt)
+                attempt.stage = ApplyStage.submitted
+                attempt.error = None
+                item.stage = ApplyStage.submitted
+                item.message = "Submitted — confirmation recorded"
+                item.error = None
+            elif result.outcome == "awaiting_user":
+                evidence["submitted"] = False
+                attempt.stage = ApplyStage.awaiting_user
+                attempt.error = None
+                item.stage = ApplyStage.awaiting_user
+                item.message = f"Waiting for you in the browser: {result.blocker or result.reason}"
+            else:
+                evidence["submitted"] = False
+                attempt.stage = ApplyStage.failed
+                attempt.error = result.reason or "browser_apply_failed"
+                item.stage = ApplyStage.failed
+                item.error = attempt.error
+                item.message = (
+                    "Submitted but no confirmation detected — needs review"
+                    if result.reason == "confirmation_not_detected"
+                    else "Browser apply failed"
+                )
+    attempt.evidence = dict(evidence)
     _recount(batch)
     await db.commit()
     await _publish(
@@ -250,6 +413,19 @@ async def _fill_and_stage(
                 "unknown_fields": unknown,
             },
         )
+    raw_browser = evidence.get("browser")
+    browser_evidence: dict[str, Any] = raw_browser if isinstance(raw_browser, dict) else {}
+    if _stage_value(attempt.stage) == "awaiting_user" and browser_evidence.get("blocker"):
+        await _publish(
+            str(user.id),
+            "batch.handoff_required",
+            {
+                "batch_id": str(batch.id),
+                "item_id": str(item.id),
+                "reason": str(browser_evidence["blocker"]),
+                "unknown_fields": [],
+            },
+        )
 
 
 async def start_apply(
@@ -259,7 +435,9 @@ async def start_apply(
     batch_id: str,
     item_id: str,
     dry_run: bool = True,
+    driver: BrowserDriver | None = None,
 ) -> ApplyAttemptOut:
+    resolved_driver = driver if driver is not None else get_browser_driver()
     batch, item = await _owned_item(db, user, batch_id, item_id)
     if not item.resume_id:
         raise ApiError(422, "VALIDATION_ERROR", "Generate a resume before applying.")
@@ -292,7 +470,16 @@ async def start_apply(
         attempt = await db.scalar(select(ApplyAttempt).where(ApplyAttempt.id == attempt.id))
         return _attempt_out(attempt)  # type: ignore[arg-type]
 
-    checks, violations = await _checklist(db, user, batch, item, job, adapter, dry_run=dry_run)
+    checks, violations = await _checklist(
+        db,
+        user,
+        batch,
+        item,
+        job,
+        adapter,
+        dry_run=dry_run,
+        driver_configured=resolved_driver is not None,
+    )
     if attempt is None:
         attempt = ApplyAttempt(
             id=str(uuid4()),
@@ -338,7 +525,9 @@ async def start_apply(
     batch, item = await _owned_item(db, user, batch_id, item_id)
     attempt = await db.scalar(select(ApplyAttempt).where(ApplyAttempt.id == attempt.id))
     assert attempt is not None
-    await _fill_and_stage(db, user, batch, item, attempt, dry_run=dry_run)
+    await _fill_and_stage(
+        db, user, batch, item, attempt, dry_run=dry_run, driver=resolved_driver
+    )
     fresh = await db.scalar(select(ApplyAttempt).where(ApplyAttempt.id == attempt.id))
     return _attempt_out(fresh)  # type: ignore[arg-type]
 
@@ -351,6 +540,7 @@ async def handoff(
     item_id: str,
     answers: dict[str, Any],
     consent_to_reuse_answers: bool = False,
+    driver: BrowserDriver | None = None,
 ) -> ApplyAttemptOut:
     for field in answers:
         lowered = field.lower()
@@ -394,7 +584,10 @@ async def handoff(
     attempt = await db.scalar(select(ApplyAttempt).where(ApplyAttempt.id == attempt.id))
     assert attempt is not None
     dry_run = bool(_evidence(attempt).get("dry_run", True))
-    await _fill_and_stage(db, user, batch, item, attempt, dry_run=dry_run)
+    resolved_driver = driver if driver is not None else get_browser_driver()
+    await _fill_and_stage(
+        db, user, batch, item, attempt, dry_run=dry_run, driver=resolved_driver
+    )
     fresh = await db.scalar(select(ApplyAttempt).where(ApplyAttempt.id == attempt.id))
     return _attempt_out(fresh)  # type: ignore[arg-type]
 
