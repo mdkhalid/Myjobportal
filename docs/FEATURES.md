@@ -588,12 +588,12 @@ Phase 0–1 features are implemented as recorded in the phase notes. Phase 2 bac
 | F-MEM-01 | ✅ Implemented (versioning, provenance, confirmation; sync is upsert-only — keys absent from a later parse are left for the user to forget) |
 | F-MEM-02 | ✅ Implemented with deterministic token similarity; embeddings stored null until an embedding provider exists |
 | F-MEM-03 | ✅ Implemented (migration `phase2_007`): per-user signals (applied 1.0 / saved 0.6 / dismissed −1.0 / viewed 0.1 / unsaved −0.6) aggregated to bounded company/skill/remote/seniority/employment/region adjustments, applied in matching + agent scoring as a capped ±15pt cited adjustment; no cross-user learning. Consented de-identified global aggregates ⬜ deferred |
-| F-MEM-04 | ✅ Facts/answers view/edit/confirm/forget implemented; export is synchronous JSON (async ZIP deferred) and now includes preferences; learning toggle + forget-learning shipped with F-MEM-03 |
+| F-MEM-04 | ✅ Facts/answers view/edit/confirm/forget implemented + Memory page UI (`/app/memory`, incl. preference toggle/weights/forget and JSON export download); export is synchronous JSON (async ZIP deferred); fact edit-in-place UI beyond confirm/forget is still minimal |
 | F-MATCH-05 | ✅ Implemented: save/dismiss/applied signals recorded with timestamps and feature snapshots; dismissed jobs excluded from match lists, saved/dismissed-company signals adjust ranking via F-MEM-03. Admin feedback aggregates ⬜ deferred |
 | F-MEM-05 | Partial: every query scoped by `user_id` + IDOR tests (404 cross-user); Postgres RLS/`SET LOCAL app.user_id` not yet enabled |
 | F-AGT-01 | Partial: bounded tool-only loop implemented with a **deterministic** planner; LLM tool-choice deferred behind the same tools |
 | F-AGT-02 | ✅ Implemented (exact-span + confirmed-fact validation; invalid → deterministic fallback) |
-| F-AGT-03 | Partial: run/step audit persisted and user-readable via `GET /agent/match-runs/{id}`; admin inspection UI deferred |
+| F-AGT-03 | Partial: run/step audit persisted, user-readable via `GET /agent/match-runs/{id}` and surfaced on the Matches page (recent runs + step/evidence view); admin inspection console deferred |
 | F-AGT-04 | ⬜ Not implemented (clarification requests) |
 | F-GEN-09 | ✅ Generation-only batch implemented; apply-after-generate is the portal slice |
 | F-BATCH-01 | ✅ Implemented (selected/all snapshot; default 25, hard cap 50, `over_limit` reported) |
@@ -608,5 +608,7 @@ Phase 0–1 features are implemented as recorded in the phase notes. Phase 2 bac
 | F-PORT-05 | Partial: evidence (fields/checklist/unknowns/browser steps/screenshot/confirmation hash) recorded, duplicates prevented; submitted only on explicit confirmation (ambiguous = failed needs-review). Screenshot storage failures never un-submit a confirmed attempt |
 | F-PORT-06 | Partial: only vault references stored and purged on revoke; envelope encryption/session reuse deferred (driver runs without stored credentials) |
 | F-APP-05 | Partial: guarded driver execution implemented behind `FEATURE_BROWSER_WORKER` + ToS-reviewed adapter + `auto_apply` consent; seeded pilots are unreviewed so live pilot still blocked (`adapter_tos_not_reviewed` / `browser_worker_not_configured`) |
-| F-ADM-06 | Partial: list + instant enable/disable implemented (`/admin/portals`); canary/drift metrics deferred |
-| F-ADM-07 | Partial: consent state (`GET /consents`) and agent audit (user-scoped) implemented; admin console/break-glass deferred |
+| F-ADM-06 | Partial: list + instant enable/disable implemented (`/admin/portals`) with admin console UI (`/app/admin`); canary/drift metrics deferred |
+| F-ADM-07 | Partial: consent state (`GET /consents`, Portals page) and agent audit (user-scoped, Matches page) implemented; admin-wide consent/audit console and break-glass deferred |
+| F-BATCH-03 (UI) | ✅ Batch control room shipped (`/app/batches`): preflight, lifecycle, retry, per-item attempts + handoff; SSE invalidation on `batch.*` events |
+| F-PORT-01/04 (UI) | ✅ Portals page shipped (`/app/portals`): connect/revoke + consent controls; live view still not wired (explicit messaging) |

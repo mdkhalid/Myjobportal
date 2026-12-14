@@ -159,7 +159,16 @@ pnpm build
   `not_recorded`, so no live submission can run yet; confirmed submissions
   record screenshot evidence and create the submitted `auto` application.
   The streaming live view itself remains deferred.
+- [x] Phase 2 frontend: batch control room (`/app/batches` — create from
+  selected/all matches, preflight, start/pause/resume/cancel/retry, per-item
+  dry-run/real apply attempts with checklist + evidence, unknown-field
+  handoff), memory page (`/app/memory` — preference learning controls,
+  facts confirm/forget, answer bank), portals page (`/app/portals` — connect/
+  revoke, per-adapter and global consents), admin adapter console
+  (`/app/admin`, kill switch), and matching-agent/skill-gap views on Matches.
+  SSE invalidates batches/preferences on `batch.*` events.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
-  pilot), then live-view streaming and the Phase 2 frontend.
+  pilot), streaming live view, then the remaining hardening/product items
+  (RLS enablement, adversarial eval gate, saved-search alerts, resume styles).
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
