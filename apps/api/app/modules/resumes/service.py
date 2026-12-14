@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
 from app.db.models import ParseStatus, Resume, ResumeKind, TaskRun, TaskStatus, UserProfile
+from app.db.session import set_user_context
 from app.integrations.documents import extract_text
 from app.integrations.storage import get_storage
 from app.modules.memory.service import sync_from_parsed_resume
@@ -88,6 +89,7 @@ async def parse_resume_id(db: AsyncSession, resume_id: str) -> Resume:
     resume = await db.get(Resume, resume_id)
     if resume is None:
         raise ApiError(404, "NOT_FOUND", "Resume not found.")
+    await set_user_context(db, str(resume.user_id))
     if resume.parse_status == ParseStatus.parsed and resume.parsed_json:
         return resume
 

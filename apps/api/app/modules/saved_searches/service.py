@@ -34,6 +34,7 @@ from app.db.models import (
     Seniority,
     User,
 )
+from app.db.session import set_user_context
 from app.modules.notifications.service import publish_notification
 from app.modules.saved_searches.schemas import (
     EvaluateAllOut,
@@ -329,6 +330,7 @@ async def evaluate_all_saved_searches(
         search = await db.get(SavedSearch, search_id)
         if search is None:
             continue
+        await set_user_context(db, str(search.user_id))
         result = await _evaluate(db, search)
         evaluated += 1
         total_candidates += result.candidates

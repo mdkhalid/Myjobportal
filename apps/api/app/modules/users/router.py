@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ApiError
 from app.core.security import decode_token
 from app.db.models import RemoteType, User, UserProfile, UserRole
-from app.db.session import get_db
+from app.db.session import get_db, set_user_context
 from app.modules.memory.service import sync_from_profile
 from app.modules.users.schemas import MeOut, ProfileOut, ProfilePatch
 
@@ -31,6 +31,8 @@ async def get_current_user_obj(
     user = await db.get(User, str(payload.get("sub")))
     if user is None:
         raise HTTPException(status_code=401, detail="User not found")
+    # RLS tenant context for the rest of this session (re-applied after commits).
+    await set_user_context(db, str(user.id))
     return user
 
 
