@@ -173,20 +173,29 @@ async def execute_apply(
     domain: str,
     fields: dict[str, dict[str, Any]],
     submit: bool,
+    navigate: bool = True,
 ) -> DriverResult:
-    """Shared apply state machine over a BrowserPage. Fail-closed throughout."""
+    """Shared apply state machine over a BrowserPage. Fail-closed throughout.
+
+    With ``navigate=False`` the page is already on a live-view session page
+    (the user may have completed OTP/CAPTCHA there); navigation is skipped
+    but the egress guard still validates the current URL.
+    """
     builder = _ResultBuilder()
     assert_url_allowed(url, domain)
-    builder.steps.append("navigate")
-    try:
-        await page.goto(url)
-    except Exception as exc:  # navigation failure: no fields were touched
-        builder.steps.append(f"navigate_failed:{type(exc).__name__}")
-        return DriverResult(
-            outcome="failed",
-            reason="navigation_failed",
-            steps=tuple(builder.steps),
-        )
+    if navigate:
+        builder.steps.append("navigate")
+        try:
+            await page.goto(url)
+        except Exception as exc:  # navigation failure: no fields were touched
+            builder.steps.append(f"navigate_failed:{type(exc).__name__}")
+            return DriverResult(
+                outcome="failed",
+                reason="navigation_failed",
+                steps=tuple(builder.steps),
+            )
+    else:
+        builder.steps.append("resume_session")
     try:
         assert_url_allowed(page.url(), domain)
     except BrowserGuardError:

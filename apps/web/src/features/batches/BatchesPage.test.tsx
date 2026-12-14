@@ -70,6 +70,16 @@ vi.mock("../../lib/api", () => ({
     getBatch: vi.fn(async () => batchDetail),
     createApplyAttempt: vi.fn(async () => awaitingAttempt),
     batchHandoff: vi.fn(async () => ({ ...awaitingAttempt, stage: "filling" })),
+    createLiveView: vi.fn(async () => ({
+      attempt_id: "attempt-1",
+      session_id: "session-1",
+      status: "active",
+      expires_at: null,
+      frame_url: "/api/v1/agent/apply/attempts/attempt-1/live-view/frame",
+    })),
+    liveViewFrame: vi.fn(async () => new Blob(["png"], { type: "image/png" })),
+    liveViewInput: vi.fn(async () => ({ action: "fill", ok: true, final_url: "https://greenhouse.io/jobs/1", blocker: null })),
+    closeLiveView: vi.fn(async () => undefined),
     listBatches: vi.fn(async () => []),
     listResumes: vi.fn(async () => []),
     listMatches: vi.fn(async () => ({ items: [], next_cursor: null, has_more: false })),
@@ -114,6 +124,32 @@ describe("BatchesPage detail", () => {
         "item-123456789",
         { phone: "+91 9000000000" },
         false,
+      ),
+    );
+  });
+
+  it("opens a live view, polls frames, and fills a canonical field", async () => {
+    const { api } = await import("../../lib/api");
+    URL.createObjectURL = vi.fn(() => "blob:frame-1");
+    URL.revokeObjectURL = vi.fn(() => undefined);
+    renderPage();
+    await screen.findByText(/accepted 1 of 2/i);
+
+    fireEvent.click(screen.getByRole("button", { name: /dry-run apply/i }));
+    await screen.findByText(/waiting for you: phone/i);
+
+    fireEvent.click(screen.getByRole("button", { name: /open live view/i }));
+    expect(await screen.findByAltText(/live view frame/i)).toBeInTheDocument();
+    expect(api.liveViewFrame).toHaveBeenCalledWith("attempt-1");
+
+    const valueInput = screen.getByLabelText(/live view value/i);
+    fireEvent.change(valueInput, { target: { value: "ada@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /fill field/i }));
+
+    await waitFor(() =>
+      expect(api.liveViewInput).toHaveBeenCalledWith(
+        "attempt-1",
+        expect.objectContaining({ action: "fill", field: "email", value: "ada@example.com" }),
       ),
     );
   });

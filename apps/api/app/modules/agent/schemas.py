@@ -54,6 +54,28 @@ class ApplyAttemptOut(BaseModel):
     updated_at: str | None = None
 
 
+class LiveViewCreateOut(BaseModel):
+    attempt_id: str
+    session_id: str
+    status: str
+    expires_at: str | None = None
+    frame_url: str
+
+
+class LiveViewInputRequest(BaseModel):
+    action: str
+    field: str | None = None
+    value: str | None = None
+    url: str | None = None
+
+
+class LiveViewInputOut(BaseModel):
+    action: str
+    ok: bool
+    final_url: str | None = None
+    blocker: str | None = None
+
+
 class HandoffRequest(BaseModel):
     answers: dict[str, Any] = Field(default_factory=dict)
     consent_to_reuse_answers: bool = False

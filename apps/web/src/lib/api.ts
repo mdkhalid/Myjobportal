@@ -346,6 +346,14 @@ export interface EvaluateOut {
   last_run_at: string | null;
 }
 
+export interface LiveViewCreateOut {
+  attempt_id: string;
+  session_id: string;
+  status: string;
+  expires_at: string | null;
+  frame_url: string;
+}
+
 export interface SkillGapsOut {
   items: Array<{ skill: string; count: number }>;
   matches_considered: number;
@@ -613,6 +621,32 @@ export const api = {
       body: JSON.stringify({ batch_id: batchId, item_id: itemId, dry_run: dryRun }),
     }),
   getApplyAttempt: (id: string) => apiFetch<ApplyAttemptOut>(`/api/v1/agent/apply/attempts/${id}`),
+  createLiveView: (attemptId: string) =>
+    apiFetch<LiveViewCreateOut>(`/api/v1/agent/apply/attempts/${attemptId}/live-view`, {
+      method: "POST",
+    }),
+  liveViewFrame: async (attemptId: string): Promise<Blob> => {
+    const token = getAccessToken();
+    const response = await fetch(`/api/v1/agent/apply/attempts/${attemptId}/live-view/frame`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: "include",
+    });
+    if (!response.ok) throw await parseError(response);
+    return response.blob();
+  },
+  liveViewInput: (
+    attemptId: string,
+    payload: { action: string; field?: string | null; value?: string | null; url?: string | null },
+  ) =>
+    apiFetch<{ action: string; ok: boolean; final_url: string | null; blocker: string | null }>(
+      `/api/v1/agent/apply/attempts/${attemptId}/live-view/input`,
+      {
+        method: "POST",
+        body: JSON.stringify({ field: null, value: null, url: null, ...payload }),
+      },
+    ),
+  closeLiveView: (attemptId: string) =>
+    apiFetch<void>(`/api/v1/agent/apply/attempts/${attemptId}/live-view`, { method: "DELETE" }),
   // Portals & consents
   listPortals: () => apiFetch<PortalOut[]>("/api/v1/portals"),
   listPortalAccounts: () => apiFetch<PortalAccountOut[]>("/api/v1/portals/accounts"),

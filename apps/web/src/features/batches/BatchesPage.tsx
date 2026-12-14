@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
@@ -447,6 +447,8 @@ function BatchItemCard(props: ItemCardProps) {
             </div>
           ) : null}
 
+          {attempt.stage !== "submitted" ? <LiveViewPanel attemptId={attempt.id} /> : null}
+
           {showHandoff ? (
             <form
               className="form-grid"
@@ -487,5 +489,143 @@ function BatchItemCard(props: ItemCardProps) {
         </div>
       ) : null}
     </article>
+  );
+}
+
+function LiveViewPanel({ attemptId }: { attemptId: string }) {
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<string | null>(null);
+  const [frameUrl, setFrameUrl] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [fillField, setFillField] = useState("email");
+  const [fillValue, setFillValue] = useState("");
+  const frameUrlRef = useRef<string | null>(null);
+
+  const fetchFrame = async () => {
+    try {
+      const blob = await api.liveViewFrame(attemptId);
+      const url = URL.createObjectURL(blob);
+      if (frameUrlRef.current) URL.revokeObjectURL(frameUrlRef.current);
+      frameUrlRef.current = url;
+      setFrameUrl(url);
+    } catch {
+      // Session may have expired; polling will surface it via the next action.
+    }
+  };
+
+  useEffect(() => {
+    if (!sessionId) return;
+    void fetchFrame();
+    const timer = window.setInterval(() => void fetchFrame(), 2000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, attemptId]);
+
+  useEffect(
+    () => () => {
+      if (frameUrlRef.current) URL.revokeObjectURL(frameUrlRef.current);
+    },
+    [],
+  );
+
+  const openMutation = useMutation({
+    mutationFn: () => api.createLiveView(attemptId),
+    onSuccess: (data) => {
+      setSessionId(data.session_id);
+      setExpiresAt(data.expires_at);
+      setMessage("Live view open — complete any OTP/CAPTCHA step in the portal page, then resume the attempt.");
+    },
+    onError: (err) =>
+      setMessage(errorMessage(err, "Could not open live view (needs a reviewed adapter + configured worker).")),
+  });
+
+  const closeMutation = useMutation({
+    mutationFn: () => api.closeLiveView(attemptId),
+    onSuccess: () => {
+      setSessionId(null);
+      setFrameUrl(null);
+      setMessage("Live view closed.");
+    },
+    onError: (err) => setMessage(errorMessage(err, "Could not close live view.")),
+  });
+
+  const fillMutation = useMutation({
+    mutationFn: () => api.liveViewInput(attemptId, { action: "fill", field: fillField, value: fillValue }),
+    onSuccess: async () => {
+      setFillValue("");
+      await fetchFrame();
+    },
+    onError: (err) =>
+      setMessage(errorMessage(err, "Fill refused — sensitive values are typed in the portal page only.")),
+  });
+
+  return (
+    <div style={{ marginTop: "1rem" }}>
+      {message ? (
+        <p className="notice" role="status">
+          {message}
+        </p>
+      ) : null}
+      {!sessionId ? (
+        <div className="actions left">
+          <button
+            type="button"
+            className="button secondary small"
+            disabled={openMutation.isPending}
+            onClick={() => openMutation.mutate()}
+          >
+            Open live view
+          </button>
+          <span className="muted">Needs a ToS-reviewed adapter, auto-apply consent, and a configured browser worker.</span>
+        </div>
+      ) : (
+        <div>
+          {frameUrl ? (
+            <img
+              src={frameUrl}
+              alt="Live view frame"
+              style={{ maxWidth: "100%", border: "1px solid #e2e8f0", borderRadius: "0.5rem" }}
+            />
+          ) : (
+            <p className="muted">Waiting for first frame…</p>
+          )}
+          <p className="muted">
+            Session active{expiresAt ? ` until ${new Date(expiresAt).toLocaleTimeString()}` : ""}.
+            Type OTP/password values directly in the portal page — never through this panel.
+          </p>
+          <form
+            className="inline-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              fillMutation.mutate();
+            }}
+          >
+            <select aria-label="Live view field" value={fillField} onChange={(e) => setFillField(e.target.value)}>
+              <option value="full_name">full_name</option>
+              <option value="email">email</option>
+              <option value="phone">phone</option>
+              <option value="location">location</option>
+            </select>
+            <input
+              aria-label="Live view value"
+              value={fillValue}
+              onChange={(e) => setFillValue(e.target.value)}
+              placeholder="Value to fill"
+            />
+            <button type="submit" className="button secondary small" disabled={fillMutation.isPending}>
+              Fill field
+            </button>
+            <button
+              type="button"
+              className="button secondary small"
+              disabled={closeMutation.isPending}
+              onClick={() => closeMutation.mutate()}
+            >
+              Close live view
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
   );
 }

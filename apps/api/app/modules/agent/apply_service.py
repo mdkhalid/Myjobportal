@@ -46,6 +46,7 @@ from app.integrations.browser.driver import (
     DriverResult,
     get_browser_driver,
 )
+from app.integrations.browser.session import SessionBrowserDriver, get_live_view_manager
 from app.integrations.storage import get_storage
 from app.modules.agent.schemas import ApplyAttemptOut
 from app.modules.batches.service import _publish, _recount
@@ -428,6 +429,17 @@ async def _fill_and_stage(
         )
 
 
+def _resolve_driver(attempt_id: str | None, injected: BrowserDriver | None) -> BrowserDriver | None:
+    """Injected driver wins; then a live-view session for this attempt; then the worker."""
+    if injected is not None:
+        return injected
+    if attempt_id:
+        manager = get_live_view_manager()
+        if manager is not None and manager.peek(attempt_id) is not None:
+            return SessionBrowserDriver(manager, attempt_id)
+    return get_browser_driver()
+
+
 async def start_apply(
     db: AsyncSession,
     user: User,
@@ -437,7 +449,6 @@ async def start_apply(
     dry_run: bool = True,
     driver: BrowserDriver | None = None,
 ) -> ApplyAttemptOut:
-    resolved_driver = driver if driver is not None else get_browser_driver()
     batch, item = await _owned_item(db, user, batch_id, item_id)
     if not item.resume_id:
         raise ApiError(422, "VALIDATION_ERROR", "Generate a resume before applying.")
@@ -470,6 +481,7 @@ async def start_apply(
         attempt = await db.scalar(select(ApplyAttempt).where(ApplyAttempt.id == attempt.id))
         return _attempt_out(attempt)  # type: ignore[arg-type]
 
+    resolved_driver = _resolve_driver(str(attempt.id) if attempt is not None else None, driver)
     checks, violations = await _checklist(
         db,
         user,
@@ -584,7 +596,7 @@ async def handoff(
     attempt = await db.scalar(select(ApplyAttempt).where(ApplyAttempt.id == attempt.id))
     assert attempt is not None
     dry_run = bool(_evidence(attempt).get("dry_run", True))
-    resolved_driver = driver if driver is not None else get_browser_driver()
+    resolved_driver = _resolve_driver(str(attempt.id), driver)
     await _fill_and_stage(
         db, user, batch, item, attempt, dry_run=dry_run, driver=resolved_driver
     )
