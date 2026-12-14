@@ -10,7 +10,7 @@ Base URL: `/api/v1` · Content type: `application/json` (except uploads/SSE) · 
 > | Batches | `POST /batches` (201 draft + `preflight` + embedded `items`), `GET /batches[/{id}]`, `POST /{id}/start|resume` (200, runs inline), `pause` (draft/queued only), `cancel`, `POST /{id}/items/{item_id}/retry`, `GET /{id}/stream` (snapshot + `batch.*` events) | No `GET /{id}/items` (items are embedded); apply stages after `generated` not executed (no browser worker); execution is inline, not `202` background; estimated cost $0/item (deterministic local generation) |
 > | Apply & handoff | `POST /agent/apply/attempts` `{batch_id, item_id, dry_run}`, `GET /agent/apply/attempts/{id}`, `POST /batches/{id}/handoff/{item_id}` `{answers, consent_to_reuse_answers}` | OTP/CAPTCHA/ToS handoff, screenshots, and real submission await the browser/live-view slice; sensitive values are refused (`422`) instead of forwarded; real runs park at `awaiting_user` with `browser_worker_not_configured` |
 > | Portals & consent | `GET /portals` (bare list; `id`, nested `account.status`), `POST /portals/{id}/connect` (202, `live_view_url: null`), `GET /portals/accounts`, `DELETE /portals/{id}`, `POST/GET /consents`, admin `GET/PATCH /admin/portals` | Live view not wired; `create` mode does not yet require a distinct `auto_create_accounts` consent (account creation deferred); admin paths are `/admin/portals`, not `/admin/adapters` |
-> | Memory | Facts/answers CRUD + confirm + forget + provenance + `POST /memory/facts/sync`; answers ranked by deterministic token similarity | `GET /memory/export` is a synchronous JSON download, not `202` + ZIP/task; embeddings are stored null until an embedding provider exists |
+> | Memory | Facts/answers CRUD + confirm + forget + provenance + `POST /memory/facts/sync`; answers ranked by deterministic token similarity; preference learning (`GET /memory/preferences`, `POST /memory/preferences/toggle`, `DELETE /memory/preferences`) feeding a capped ±15pt adjustment in matching/agent scores | `GET /memory/export` is a synchronous JSON download, not `202` + ZIP/task; embeddings are stored null until an embedding provider exists; no global de-identified learning aggregates |
 >
 > New error codes in use: `AGENT_JOB_NOT_RETRIEVED`, `AGENT_STEP_BUDGET`, `PORTAL_NOT_ALLOWLISTED`, `CONSENT_REQUIRED`, `ADAPTER_DISABLED`, `BATCH_BUDGET_EXCEEDED`.
 
@@ -204,6 +204,7 @@ Body: `{ "resume_id": "...", "filters": {...}? }` → `202 { task_id }`. Debounc
 
 ### POST `/matches/{id}/feedback`
 Body: `{ "action": "viewed|saved|dismissed|applied", "reason": "optional" }` → `204`.
+Recorded as a preference-learning signal (see §11) when learning is enabled; the next match run applies the learned adjustment.
 
 ## 7. Generations (tailored resume / cover letter)
 
@@ -432,8 +433,18 @@ Returns canonical answers, ranked by similarity to `q`.
 { "entity": "fact", "id": "..." }
 ```
 `204`; removes from retrieval immediately and schedules purge.
+### GET `/memory/preferences`
+Preference-learning state (F-MEM-03): `{ enabled, weights: {company|skill|remote_type|seniority|employment_type|region: {key: adjustment}}, signal_count, signals: [{id, job_id, action, weight, features, created_at}], updated_at }`. Adjustments are in `[-1, 1]`; recent signals capped by `?signals_limit=` (default 20, max 100).
+### POST `/memory/preferences/toggle`
+```json
+{ "enabled": false }
+```
+`200` → preferences state. Disabling stops signal recording and stops applying stored weights (history kept) and records a `memory_learning` consent with `granted=enabled`. A denied `memory_learning` consent recorded via `POST /consents` also blocks learning.
+### DELETE `/memory/preferences` → `204`
+Forgets all preference signals and learned weights for the user (toggle state kept).
+
 ### GET `/memory/export` → `202 { task_id }`; ZIP includes facts, answers, consents.
-> Implemented (2026-12-14): synchronous JSON download (`Content-Disposition: memory-export.json`) containing facts, answers, and events; the async ZIP/task form above is deferred. Fact/answer `DELETE`/`POST /memory/forget` removes the record (for facts, the whole version chain) immediately.
+> Implemented (2026-12-14): synchronous JSON download (`Content-Disposition: memory-export.json`) containing facts, answers, preferences, and events; the async ZIP/task form above is deferred. Fact/answer `DELETE`/`POST /memory/forget` removes the record (for facts, the whole version chain) immediately.
 
 ## 12. Notifications & progress
 

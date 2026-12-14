@@ -141,7 +141,16 @@ pnpm build
   evidence (fields with provenance, checklist, unknowns). Dry runs stop
   before submitting; real runs block explicitly until the browser worker
   lands — nothing is ever fake-submitted.
-- Next in Phase 2: browser worker + live-view handoff on reviewed adapters,
-  then preference learning (F-MEM-03) and the Phase 2 frontend.
+- [x] Preference learning (F-MEM-03, migration `phase2_007`): match feedback
+  (saved/dismissed/applied/viewed, incl. job save/dismiss) is recorded as
+  per-user signals with a job-feature snapshot and aggregated into bounded
+  adjustments per company/skill/remote/seniority/employment/region. Both
+  matching paths apply them as a capped (±15 pts) score adjustment cited in
+  the rationale (`preference` breakdown). Learning is on by default, can be
+  disabled (`POST /memory/preferences/toggle`, mirrored to the
+  `memory_learning` consent), and forgotten (`DELETE /memory/preferences`);
+  no cross-user learning. Global de-identified aggregates are not built yet.
+- Next in Phase 2: browser worker + live-view handoff on reviewed adapters
+  (still blocked on per-adapter ToS/legal review), then the Phase 2 frontend.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

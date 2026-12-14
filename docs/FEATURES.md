@@ -587,8 +587,9 @@ Phase 0–1 features are implemented as recorded in the phase notes. Phase 2 bac
 | F-JOB-04 | Implemented; job-detail 500 fixed (`cda9942`) with regression test |
 | F-MEM-01 | ✅ Implemented (versioning, provenance, confirmation; sync is upsert-only — keys absent from a later parse are left for the user to forget) |
 | F-MEM-02 | ✅ Implemented with deterministic token similarity; embeddings stored null until an embedding provider exists |
-| F-MEM-03 | ⬜ Not implemented (preference learning) |
-| F-MEM-04 | ✅ Facts/answers view/edit/confirm/forget implemented; export is synchronous JSON (async ZIP deferred); learning toggle arrives with F-MEM-03 |
+| F-MEM-03 | ✅ Implemented (migration `phase2_007`): per-user signals (applied 1.0 / saved 0.6 / dismissed −1.0 / viewed 0.1 / unsaved −0.6) aggregated to bounded company/skill/remote/seniority/employment/region adjustments, applied in matching + agent scoring as a capped ±15pt cited adjustment; no cross-user learning. Consented de-identified global aggregates ⬜ deferred |
+| F-MEM-04 | ✅ Facts/answers view/edit/confirm/forget implemented; export is synchronous JSON (async ZIP deferred) and now includes preferences; learning toggle + forget-learning shipped with F-MEM-03 |
+| F-MATCH-05 | ✅ Implemented: save/dismiss/applied signals recorded with timestamps and feature snapshots; dismissed jobs excluded from match lists, saved/dismissed-company signals adjust ranking via F-MEM-03. Admin feedback aggregates ⬜ deferred |
 | F-MEM-05 | Partial: every query scoped by `user_id` + IDOR tests (404 cross-user); Postgres RLS/`SET LOCAL app.user_id` not yet enabled |
 | F-AGT-01 | Partial: bounded tool-only loop implemented with a **deterministic** planner; LLM tool-choice deferred behind the same tools |
 | F-AGT-02 | ✅ Implemented (exact-span + confirmed-fact validation; invalid → deterministic fallback) |
