@@ -34,6 +34,20 @@ export function Layout() {
               <NavLink to="/app/matches" className={({ isActive }) => (isActive ? "nav-active" : undefined)}>
                 Matches
               </NavLink>
+              <NavLink to="/app/batches" className={({ isActive }) => (isActive ? "nav-active" : undefined)}>
+                Batches
+              </NavLink>
+              <NavLink to="/app/memory" className={({ isActive }) => (isActive ? "nav-active" : undefined)}>
+                Memory
+              </NavLink>
+              <NavLink to="/app/portals" className={({ isActive }) => (isActive ? "nav-active" : undefined)}>
+                Portals
+              </NavLink>
+              {user?.role === "admin" ? (
+                <NavLink to="/app/admin" className={({ isActive }) => (isActive ? "nav-active" : undefined)}>
+                  Admin
+                </NavLink>
+              ) : null}
               <NavLink to="/app/applications" className={({ isActive }) => (isActive ? "nav-active" : undefined)}>
                 Tracker
               </NavLink>

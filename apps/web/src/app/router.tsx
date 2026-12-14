@@ -2,7 +2,11 @@ import type { ReactNode } from "react";
 import { createBrowserRouter, Navigate } from "react-router-dom";
 
 import { LoginPage, SignupPage } from "../features/auth/AuthPages";
+import { AdminPage } from "../features/admin/AdminPage";
 import { ApplicationsPage } from "../features/applications/ApplicationsPage";
+import { BatchesPage } from "../features/batches/BatchesPage";
+import { MemoryPage } from "../features/memory/MemoryPage";
+import { PortalsPage } from "../features/portals/PortalsPage";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { GeneratePage } from "../features/generation/GeneratePage";
 import { JobDetailPage, JobsPage } from "../features/jobs/JobsPage";
@@ -88,6 +92,46 @@ export const router = createBrowserRouter([
         element: (
           <RequireAuth>
             <ProfilePage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "/app/batches",
+        element: (
+          <RequireAuth>
+            <BatchesPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "/app/batches/:batchId",
+        element: (
+          <RequireAuth>
+            <BatchesPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "/app/memory",
+        element: (
+          <RequireAuth>
+            <MemoryPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "/app/portals",
+        element: (
+          <RequireAuth>
+            <PortalsPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "/app/admin",
+        element: (
+          <RequireAuth>
+            <AdminPage />
           </RequireAuth>
         ),
       },

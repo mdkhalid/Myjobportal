@@ -20,6 +20,10 @@ export function useUserEvents(enabled: boolean) {
       void client.invalidateQueries({ queryKey: ["generations"] });
       void client.invalidateQueries({ queryKey: ["applications"] });
       void client.invalidateQueries({ queryKey: ["resumes"] });
+      void client.invalidateQueries({ queryKey: ["batches"] });
+      void client.invalidateQueries({ queryKey: ["batch"] });
+      void client.invalidateQueries({ queryKey: ["preferences"] });
+      void client.invalidateQueries({ queryKey: ["skill-gaps"] });
     };
 
     const events = [
@@ -30,6 +34,8 @@ export function useUserEvents(enabled: boolean) {
       "generation.succeeded",
       "generation.failed",
       "batch.completed",
+      "batch.item_progress",
+      "batch.handoff_required",
     ];
 
     const handler = () => invalidate();

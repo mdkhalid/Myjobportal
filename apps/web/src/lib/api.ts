@@ -151,6 +151,187 @@ export interface ApplicationOut {
   updated_at: string | null;
 }
 
+export interface BatchItemOut {
+  id: string;
+  job_id: string;
+  stage: string;
+  message: string | null;
+  attempts: number;
+  error: string | null;
+  resume_id: string | null;
+  generation_id: string | null;
+  application_id: string | null;
+  position: number;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface PreflightOut {
+  accepted: string[];
+  exclusions: Array<{ job_id: string; reason: string }>;
+  total_requested: number;
+  estimated_cost_usd: number;
+}
+
+export interface BatchOut {
+  id: string;
+  status: string;
+  selection: Record<string, unknown>;
+  options: Record<string, unknown>;
+  total: number;
+  queued: number;
+  running: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  awaiting_user: number;
+  estimated_cost_usd: number | null;
+  created_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface BatchDetailOut extends BatchOut {
+  items: BatchItemOut[];
+  preflight: PreflightOut | null;
+}
+
+export interface PortalOut {
+  id: string;
+  domain: string;
+  name: string;
+  version: string;
+  status: string;
+  capabilities: string[];
+  account: { status: string; last_used_at: string | null };
+  consent_required: boolean;
+}
+
+export interface PortalAccountOut {
+  id: string;
+  adapter_id: string;
+  domain: string;
+  status: string;
+  login_identifier: string | null;
+  has_credentials: boolean;
+  last_used_at: string | null;
+  consented_at: string | null;
+}
+
+export interface ConsentOut {
+  id: string;
+  scope: string;
+  adapter_id: string | null;
+  granted: boolean;
+  version: string;
+  created_at: string | null;
+}
+
+export interface ConnectOut {
+  connection_id: string;
+  status: string;
+  live_view_url: string | null;
+  expires_at: string | null;
+}
+
+export interface AdapterAdminOut extends PortalOut {
+  account_count: number;
+}
+
+export interface FactOut {
+  id: string;
+  kind: string;
+  fact_key: string;
+  value: unknown;
+  source: string;
+  confidence: number | null;
+  confirmed_at: string | null;
+  version: number;
+  superseded_by: string | null;
+  last_used_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface AnswerOut {
+  id: string;
+  question_text: string;
+  question_key: string;
+  answer: unknown;
+  answer_type: string;
+  source: string;
+  consent_to_reuse: boolean;
+  confirmed_at: string | null;
+  version: number;
+  last_used_at: string | null;
+  use_count: number;
+  score: number | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface PreferenceSignalOut {
+  id: string;
+  job_id: string | null;
+  action: string;
+  weight: number;
+  features: Record<string, unknown>;
+  created_at: string | null;
+}
+
+export interface PreferencesOut {
+  enabled: boolean;
+  weights: Record<string, Record<string, number>>;
+  signal_count: number;
+  signals: PreferenceSignalOut[];
+  updated_at: string | null;
+}
+
+export interface AgentStepOut {
+  idx: number;
+  tool: string;
+  input_hash: string | null;
+  output_hash: string | null;
+  evidence_ok: boolean | null;
+  latency_ms: number | null;
+}
+
+export interface AgentRunOut {
+  id: string;
+  kind: string;
+  status: string;
+  input: Record<string, unknown>;
+  output: Record<string, unknown> | null;
+  model: string | null;
+  steps: number;
+  error: string | null;
+  created_at: string | null;
+  finished_at: string | null;
+}
+
+export interface AgentRunDetailOut extends AgentRunOut {
+  step_records: AgentStepOut[];
+}
+
+export interface ApplyAttemptOut {
+  id: string;
+  job_id: string;
+  batch_item_id: string | null;
+  adapter_id: string | null;
+  resume_version: number;
+  stage: string;
+  dry_run: boolean;
+  evidence: Record<string, unknown>;
+  error: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface SkillGapsOut {
+  items: Array<{ skill: string; count: number }>;
+  matches_considered: number;
+}
+
 class ApiError extends Error {
   constructor(
     public status: number,
@@ -346,4 +527,96 @@ export const api = {
     apiFetch<{ id: string; name: string; status: string; progress: number; stage: string; error: string | null }>(
       `/api/v1/tasks/${id}`,
     ),
+  // Batches (Phase 2 control room)
+  listBatches: () => apiFetch<BatchOut[]>("/api/v1/batches"),
+  getBatch: (id: string) => apiFetch<BatchDetailOut>(`/api/v1/batches/${id}`),
+  createBatch: (payload: {
+    resume_id?: string | null;
+    selection: { mode: string; job_ids?: string[]; min_score?: number | null };
+    options?: { style?: string; cover_letter?: boolean; limit?: number | null; max_cost_usd?: number | null };
+  }) => apiFetch<BatchDetailOut>("/api/v1/batches", { method: "POST", body: JSON.stringify(payload) }),
+  startBatch: (id: string) =>
+    apiFetch<BatchDetailOut>(`/api/v1/batches/${id}/start`, { method: "POST" }),
+  pauseBatch: (id: string) =>
+    apiFetch<BatchDetailOut>(`/api/v1/batches/${id}/pause`, { method: "POST" }),
+  resumeBatch: (id: string) =>
+    apiFetch<BatchDetailOut>(`/api/v1/batches/${id}/resume`, { method: "POST" }),
+  cancelBatch: (id: string) =>
+    apiFetch<BatchDetailOut>(`/api/v1/batches/${id}/cancel`, { method: "POST" }),
+  retryBatchItem: (batchId: string, itemId: string) =>
+    apiFetch<BatchDetailOut>(`/api/v1/batches/${batchId}/items/${itemId}/retry`, { method: "POST" }),
+  batchHandoff: (batchId: string, itemId: string, answers: Record<string, unknown>, consentToReuse = false) =>
+    apiFetch<ApplyAttemptOut>(`/api/v1/batches/${batchId}/handoff/${itemId}`, {
+      method: "POST",
+      body: JSON.stringify({ answers, consent_to_reuse_answers: consentToReuse }),
+    }),
+  // Agent + apply attempts
+  runAgentMatch: (resumeId?: string | null, limit = 40) =>
+    apiFetch<AgentRunDetailOut>("/api/v1/agent/match-runs", {
+      method: "POST",
+      body: JSON.stringify({ resume_id: resumeId ?? null, limit }),
+    }),
+  listAgentRuns: () => apiFetch<AgentRunOut[]>("/api/v1/agent/match-runs"),
+  getAgentRun: (id: string) => apiFetch<AgentRunDetailOut>(`/api/v1/agent/match-runs/${id}`),
+  getSkillGaps: () => apiFetch<SkillGapsOut>("/api/v1/matches/skill-gaps"),
+  createApplyAttempt: (batchId: string, itemId: string, dryRun = true) =>
+    apiFetch<ApplyAttemptOut>("/api/v1/agent/apply/attempts", {
+      method: "POST",
+      body: JSON.stringify({ batch_id: batchId, item_id: itemId, dry_run: dryRun }),
+    }),
+  getApplyAttempt: (id: string) => apiFetch<ApplyAttemptOut>(`/api/v1/agent/apply/attempts/${id}`),
+  // Portals & consents
+  listPortals: () => apiFetch<PortalOut[]>("/api/v1/portals"),
+  listPortalAccounts: () => apiFetch<PortalAccountOut[]>("/api/v1/portals/accounts"),
+  connectPortal: (adapterId: string, payload: { mode?: string; consent_version?: string | null; login_identifier?: string | null }) =>
+    apiFetch<ConnectOut>(`/api/v1/portals/${adapterId}/connect`, {
+      method: "POST",
+      body: JSON.stringify({ mode: "existing", consent_version: null, login_identifier: null, ...payload }),
+    }),
+  revokePortal: (adapterId: string) =>
+    apiFetch<void>(`/api/v1/portals/${adapterId}`, { method: "DELETE" }),
+  listConsents: () => apiFetch<ConsentOut[]>("/api/v1/consents"),
+  createConsent: (payload: { scope: string; adapter_id?: string | null; version: string; granted?: boolean }) =>
+    apiFetch<ConsentOut>("/api/v1/consents", {
+      method: "POST",
+      body: JSON.stringify({ adapter_id: null, granted: true, ...payload }),
+    }),
+  listAdaptersAdmin: () => apiFetch<AdapterAdminOut[]>("/api/v1/admin/portals"),
+  patchAdapterAdmin: (adapterId: string, status: string) =>
+    apiFetch<AdapterAdminOut>(`/api/v1/admin/portals/${adapterId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+  // Memory: facts, answers, preferences
+  listFacts: (kind?: string) =>
+    apiFetch<{ items: FactOut[] }>(`/api/v1/memory/facts${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`),
+  confirmFact: (id: string) =>
+    apiFetch<FactOut>(`/api/v1/memory/facts/${id}/confirm`, { method: "POST" }),
+  deleteFact: (id: string) => apiFetch<void>(`/api/v1/memory/facts/${id}`, { method: "DELETE" }),
+  listAnswers: (q?: string) =>
+    apiFetch<{ items: AnswerOut[] }>(`/api/v1/memory/answers${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  createAnswer: (payload: { question_text: string; answer: unknown; answer_type?: string; consent_to_reuse?: boolean }) =>
+    apiFetch<AnswerOut>("/api/v1/memory/answers", {
+      method: "POST",
+      body: JSON.stringify({ answer_type: "text", consent_to_reuse: false, ...payload }),
+    }),
+  confirmAnswer: (id: string) =>
+    apiFetch<AnswerOut>(`/api/v1/memory/answers/${id}/confirm`, { method: "POST" }),
+  deleteAnswer: (id: string) => apiFetch<void>(`/api/v1/memory/answers/${id}`, { method: "DELETE" }),
+  getPreferences: () => apiFetch<PreferencesOut>("/api/v1/memory/preferences"),
+  togglePreferences: (enabled: boolean) =>
+    apiFetch<PreferencesOut>("/api/v1/memory/preferences/toggle", {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
+  forgetPreferences: () => apiFetch<void>("/api/v1/memory/preferences", { method: "DELETE" }),
+  exportMemoryBlob: async (): Promise<Blob> => {
+    const token = getAccessToken();
+    const response = await fetch("/api/v1/memory/export", {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: "include",
+    });
+    if (!response.ok) throw await parseError(response);
+    return response.blob();
+  },
 };

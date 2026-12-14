@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
-import { api } from "../../lib/api";
+import { api, type AgentRunDetailOut } from "../../lib/api";
 
 export function MatchesPage() {
   const queryClient = useQueryClient();
@@ -15,6 +15,32 @@ export function MatchesPage() {
   const matchesQuery = useQuery({
     queryKey: ["matches", { minScore }],
     queryFn: () => api.listMatches({ min_score: minScore === "0" ? undefined : Number(minScore), limit: 20 }),
+  });
+
+  const [agentRun, setAgentRun] = useState<AgentRunDetailOut | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+
+  const skillGapsQuery = useQuery({ queryKey: ["skill-gaps"], queryFn: () => api.getSkillGaps() });
+  const agentRunsQuery = useQuery({ queryKey: ["agent-runs"], queryFn: () => api.listAgentRuns() });
+  const agentRunQuery = useQuery({
+    queryKey: ["agent-run", selectedRunId],
+    queryFn: () => api.getAgentRun(selectedRunId as string),
+    enabled: Boolean(selectedRunId),
+  });
+  const shownRun = agentRun ?? agentRunQuery.data ?? null;
+
+  const agentMutation = useMutation({
+    mutationFn: () => api.runAgentMatch(masterId),
+    onSuccess: async (run) => {
+      setAgentRun(run);
+      setSelectedRunId(null);
+      setTaskMessage(`Matching agent finished: ${run.status} in ${run.steps} steps.`);
+      await queryClient.invalidateQueries({ queryKey: ["matches"] });
+      await queryClient.invalidateQueries({ queryKey: ["agent-runs"] });
+      await queryClient.invalidateQueries({ queryKey: ["skill-gaps"] });
+    },
+    onError: (err) =>
+      setTaskMessage(err instanceof Error ? err.message : "Could not run the matching agent."),
   });
 
   const runMutation = useMutation({
@@ -47,7 +73,81 @@ export function MatchesPage() {
           {runMutation.isPending ? "Running…" : "Run matching"}
         </button>
         {!masterId ? <span className="muted">Upload a parsed resume first.</span> : null}
+        <button
+          className="button secondary"
+          type="button"
+          onClick={() => agentMutation.mutate()}
+          disabled={agentMutation.isPending || !masterId}
+        >
+          {agentMutation.isPending ? "Agent running…" : "Run matching agent"}
+        </button>
       </div>
+
+      {skillGapsQuery.data && skillGapsQuery.data.items.length ? (
+        <div className="card">
+          <h2>Skill gaps</h2>
+          <p className="muted">
+            Most frequent missing skills across your top {skillGapsQuery.data.matches_considered}{" "}
+            matches — your learning list.
+          </p>
+          <div className="breakdown">
+            {skillGapsQuery.data.items.map((gap) => (
+              <span key={gap.skill} className="chip warn">
+                {gap.skill} ×{gap.count}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {shownRun ? (
+        <div className="card">
+          <div className="row between">
+            <h2>Agent run</h2>
+            <span className="badge">{shownRun.status}</span>
+          </div>
+          <p className="muted">
+            {shownRun.model ?? "deterministic"} · {shownRun.steps} steps ·{" "}
+            {shownRun.output && typeof shownRun.output.count === "number"
+              ? `${shownRun.output.count} matches saved`
+              : ""}
+            {shownRun.output && typeof shownRun.output.top_score === "number"
+              ? ` · top fit ${Math.round(shownRun.output.top_score as number)}%`
+              : ""}
+            {shownRun.error ? ` · ${shownRun.error}` : ""}
+          </p>
+          {shownRun.step_records?.length ? (
+            <ol className="steps">
+              {shownRun.step_records.map((step) => (
+                <li key={step.idx} className={step.evidence_ok ? "done" : undefined}>
+                  {step.tool}
+                  {step.latency_ms != null ? ` · ${step.latency_ms}ms` : ""}
+                  {step.evidence_ok != null ? ` · evidence ${step.evidence_ok ? "ok" : "repaired"}` : ""}
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </div>
+      ) : agentRunsQuery.data && agentRunsQuery.data.length ? (
+        <div className="card">
+          <h2>Recent agent runs</h2>
+          <div className="actions left">
+            {agentRunsQuery.data.slice(0, 5).map((run) => (
+              <button
+                key={run.id}
+                type="button"
+                className="button secondary small"
+                onClick={() => {
+                  setAgentRun(null);
+                  setSelectedRunId(run.id);
+                }}
+              >
+                {run.status} · {run.steps} steps
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {taskMessage ? <p className="notice" role="status">{taskMessage}</p> : null}
       {matchesQuery.isLoading ? <p className="muted">Loading matches…</p> : null}
