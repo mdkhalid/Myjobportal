@@ -610,5 +610,6 @@ Phase 0–1 features are implemented as recorded in the phase notes. Phase 2 bac
 | F-APP-05 | Partial: guarded driver execution implemented behind `FEATURE_BROWSER_WORKER` + ToS-reviewed adapter + `auto_apply` consent; seeded pilots are unreviewed so live pilot still blocked (`adapter_tos_not_reviewed` / `browser_worker_not_configured`) |
 | F-ADM-06 | Partial: list + instant enable/disable implemented (`/admin/portals`) with admin console UI (`/app/admin`); canary/drift metrics deferred |
 | F-ADM-07 | Partial: consent state (`GET /consents`, Portals page) and agent audit (user-scoped, Matches page) implemented; admin-wide consent/audit console and break-glass deferred |
+| F-GEN-06 | ✅ Implemented (migration `phase2_008`): classic/modern/compact persisted per generation, validated, in idempotency key; honored in single + batch generation; Generate page picker. Identical content across styles |
 | F-BATCH-03 (UI) | ✅ Batch control room shipped (`/app/batches`): preflight, lifecycle, retry, per-item attempts + handoff; SSE invalidation on `batch.*` events |
 | F-PORT-01/04 (UI) | ✅ Portals page shipped (`/app/portals`): connect/revoke + consent controls; live view still not wired (explicit messaging) |

@@ -167,8 +167,14 @@ pnpm build
   revoke, per-adapter and global consents), admin adapter console
   (`/app/admin`, kill switch), and matching-agent/skill-gap views on Matches.
   SSE invalidates batches/preferences on `batch.*` events.
+- [x] Resume styles (F-GEN-06, migration `phase2_008`): `classic`/`modern`/
+  `compact` layouts persisted on the generation (`generations.style`),
+  validated (`422` on unknown), part of the idempotency key (style variants
+  are distinct generations), selectable in the Generate page and via batch
+  options. Content is identical across styles — layout only, all
+  ATS-parseable single-column.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
   pilot), streaming live view, then the remaining hardening/product items
-  (RLS enablement, adversarial eval gate, saved-search alerts, resume styles).
+  (RLS enablement, adversarial eval gate, saved-search alerts).
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
