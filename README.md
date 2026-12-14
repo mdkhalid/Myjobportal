@@ -158,7 +158,7 @@ pnpm build
   Real runs also require a ToS-**reviewed** adapter — seeded pilots are still
   `not_recorded`, so no live submission can run yet; confirmed submissions
   record screenshot evidence and create the submitted `auto` application.
-  The streaming live view itself remains deferred.
+  Streaming live view landed next (below).
 - [x] Phase 2 frontend: batch control room (`/app/batches` — create from
   selected/all matches, preflight, start/pause/resume/cancel/retry, per-item
   dry-run/real apply attempts with checklist + evidence, unknown-field
@@ -186,8 +186,16 @@ pnpm build
   adversarial eval (inflated/invented claims + prompt injection) must ship
   0 unsupported claims — enforced in CI as a dedicated step and a pytest
   gate (`python -m tests.run_claim_eval`).
+- [x] Streaming live view (F-PORT-04): persistent guarded browser sessions
+  per attempt (`/agent/apply/attempts/{id}/live-view` create/frame/input/
+  close) — the human completes OTP/CAPTCHA/ToS steps in the real portal
+  page while the UI polls screenshot frames; the API accepts only canonical
+  fills and same-domain navigation (sensitive values refused, inputs
+  audited without values). Resuming reuses the live session page via a
+  session-backed driver, preserving portal state. Sessions are in-process
+  and TTL-bounded (single-replica topology; browser-pool service is Phase 3).
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
-  pilot), streaming live view, then the remaining hardening items
-  (RLS enablement, cost/quota dashboards).
+  pilot), then the remaining hardening items (RLS enablement, cost/quota
+  dashboards).
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
