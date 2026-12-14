@@ -194,8 +194,13 @@ pnpm build
   audited without values). Resuming reuses the live session page via a
   session-backed driver, preserving portal state. Sessions are in-process
   and TTL-bounded (single-replica topology; browser-pool service is Phase 3).
+- [x] Postgres RLS policies (F-MEM-05, migration `phase2_010`): user-isolation
+  policies on all user-scoped tables + parent-scoped event tables, a
+  non-owner `myjobportal_app` role with grants, and session-scoped
+  `app.user_id` context (re-applied after commits; set on auth and in
+  worker paths). Policies are enabled-not-forced until deployment connects
+  as the app role — enforcement is proven via `SET ROLE` in tests.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
-  pilot), then the remaining hardening items (RLS enablement, cost/quota
-  dashboards).
+  pilot), then the remaining hardening items (cost/quota dashboards).
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
