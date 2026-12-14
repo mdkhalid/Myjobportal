@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.errors import ApiError
 from app.db.models import (
+    Company,
     Job,
     JobStatus,
     Match,
@@ -26,10 +27,11 @@ from app.db.models import (
 )
 from app.modules.matching.schemas import MatchOut, MatchPageOut, SkillGapOut, SkillGapsOut
 from app.modules.matching.scoring import score_job
+from app.modules.memory.preferences import get_learned_weights, record_preference_signal
 from app.modules.notifications.service import publish_notification
 from app.modules.resumes.service import resume_text_for_matching
 
-MODEL_VERSION = "scoring-v1-deterministic"
+MODEL_VERSION = "scoring-v2-deterministic+preferences"
 
 
 def _encode_cursor(payload: dict[str, Any]) -> str:
@@ -49,6 +51,7 @@ def _decode_cursor(cursor: str | None) -> dict[str, Any]:
 def _match_out(match: Match, job: Job) -> MatchOut:
     from app.modules.jobs.service import _card
 
+    rationale = match.rationale if isinstance(match.rationale, dict) else {}
     breakdown = {
         "semantic": match.semantic_score,
         "skills": match.skill_score,
@@ -57,6 +60,7 @@ def _match_out(match: Match, job: Job) -> MatchOut:
         "seniority": match.seniority_score,
         "recency": match.recency_score,
         "llm": match.llm_score,
+        "preference": rationale.get("preference_adjustment"),
     }
     return MatchOut(
         id=str(match.id),
@@ -112,9 +116,17 @@ async def run_matching(
         )
     ).all()
 
+    learned = await get_learned_weights(db, str(user.id))
     scored: list[tuple[float, Job, dict[str, Any]]] = []
     for job in jobs:
-        result = score_job(profile=profile, parsed=parsed, resume_text=resume_text, job=job)
+        result = score_job(
+            profile=profile,
+            parsed=parsed,
+            resume_text=resume_text,
+            job=job,
+            preferences=learned or None,
+            company_name=job.company.name if job.company else None,
+        )
         scored.append((float(result["score"]), job, result))
 
     scored.sort(key=lambda item: item[0], reverse=True)
@@ -286,6 +298,13 @@ async def set_feedback(db: AsyncSession, user: User, match_id: str, action: str)
     if action not in mapping:
         raise ApiError(422, "VALIDATION_ERROR", f"Invalid feedback action: {action}")
     match.status = mapping[action]
+    job = await db.get(Job, match.job_id)
+    if job is not None:
+        company_name = None
+        if job.company_id:
+            company = await db.get(Company, job.company_id)
+            company_name = company.name if company else None
+        await record_preference_signal(db, user, job, action, company_name=company_name)
     await db.commit()
 
 

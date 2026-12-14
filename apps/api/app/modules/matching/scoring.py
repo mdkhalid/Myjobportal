@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.db.models import Job, UserProfile
+from app.modules.memory.preferences import learned_adjustment
 
 SKILL_SYNONYMS: dict[str, str] = {
     "js": "javascript",
@@ -137,6 +138,8 @@ def score_job(
     parsed: dict[str, Any] | None,
     resume_text: str,
     job: Job,
+    preferences: dict[str, Any] | None = None,
+    company_name: str | None = None,
 ) -> dict[str, Any]:
     user_skills = _profile_skills(profile, parsed)
     job_skills = _job_skills(job)
@@ -156,6 +159,17 @@ def score_job(
         + 0.05 * recency
     )
 
+    preference_points, preference_reasons = learned_adjustment(
+        preferences,
+        company_name=company_name,
+        skills=job_skills,
+        remote_type=job.remote_type,
+        seniority=job.seniority,
+        employment_type=job.employment_type,
+        region=job.region,
+    )
+    composite = max(0.0, min(100.0, composite + preference_points))
+
     strengths: list[str] = []
     matched = sorted(user_skills & job_skills)
     if matched:
@@ -164,18 +178,28 @@ def score_job(
         strengths.append("Resume content closely aligns with the job description.")
     if experience >= 90:
         strengths.append("Experience level matches the posting.")
+    if preference_points >= 5:
+        strengths.append(
+            f"Learned preferences add {preference_points:+.1f} pts to this score."
+        )
 
     concerns: list[str] = []
     if missing:
         concerns.append(f"Missing skills: {', '.join(missing[:4])}")
     if location < 60:
         concerns.append("Location/remote preference may not align.")
+    if preference_points <= -5:
+        concerns.append(
+            f"Learned preferences subtract {abs(preference_points):.1f} pts from this score."
+        )
 
     summary = f"{round(composite)}% fit — " + (
         f"strong match on {', '.join(matched[:3])}." if matched else "partial skill overlap."
     )
     if missing:
         summary += f" Gaps: {', '.join(missing[:3])}."
+    if preference_reasons:
+        summary += f" Learned preferences adjusted fit by {preference_points:+.1f} pts."
 
     def _evidence(term: str, field: str, text: str) -> dict[str, Any]:
         idx = text.lower().find(term.lower())
@@ -205,6 +229,8 @@ def score_job(
             }
             for c in concerns
         ],
+        "learned_preferences": preference_reasons,
+        "preference_adjustment": preference_points,
     }
 
     return {
@@ -217,5 +243,7 @@ def score_job(
         "recency_score": recency,
         "llm_score": None,
         "missing_skills": missing,
+        "preference_adjustment": preference_points,
+        "preference_reasons": preference_reasons,
         "rationale": rationale,
     }

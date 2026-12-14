@@ -236,6 +236,12 @@ class User(Base):
     consents: Mapped[list[Consent]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    preference_profile: Mapped[LearnedPreferenceProfile | None] = relationship(
+        back_populates="user", cascade="all, delete-orphan", uselist=False
+    )
+    preference_signals: Mapped[list[PreferenceSignal]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class UserProfile(Base):
@@ -774,6 +780,54 @@ class ApplicationAnswer(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="answers")
+
+
+class LearnedPreferenceProfile(Base):
+    __tablename__ = "learned_preference_profiles"
+
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Aggregated adjustments per dimension, e.g. {"company": {"acme": 0.75}}.
+    # Each adjustment is a smoothed value in [-1, 1]; see memory.preferences.
+    weights: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    signal_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="preference_profile")
+
+
+class PreferenceSignal(Base):
+    __tablename__ = "preference_signals"
+    __table_args__ = (Index("ix_preference_signals_user_created", "user_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # SET NULL so the feature snapshot survives job deletion.
+    job_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("jobs.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    weight: Mapped[float] = mapped_column(Float, nullable=False)
+    features: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="preference_signals")
 
 
 class AgentRun(Base):

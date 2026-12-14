@@ -5,6 +5,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User
 from app.db.session import get_db
+from app.modules.memory.preferences import (
+    forget_preferences,
+    get_preferences,
+    set_learning_enabled,
+)
 from app.modules.memory.schemas import (
     AnswerCreateRequest,
     AnswerListOut,
@@ -15,6 +20,8 @@ from app.modules.memory.schemas import (
     FactOut,
     FactPatchRequest,
     ForgetRequest,
+    PreferencesOut,
+    PreferenceToggleRequest,
     ProvenanceOut,
     SyncOut,
     SyncRequest,
@@ -177,6 +184,34 @@ async def delete_answer_endpoint(
     current_user: User = Depends(get_current_user_obj),
 ) -> None:
     await forget_answer(db, current_user, answer_id)
+
+
+@router.get("/preferences", response_model=PreferencesOut)
+async def get_preferences_endpoint(
+    signals_limit: int = Query(default=20, ge=0, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> PreferencesOut:
+    data = await get_preferences(db, current_user, signals_limit=signals_limit)
+    return PreferencesOut(**data)
+
+
+@router.post("/preferences/toggle", response_model=PreferencesOut)
+async def toggle_preferences_endpoint(
+    payload: PreferenceToggleRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> PreferencesOut:
+    data = await set_learning_enabled(db, current_user, payload.enabled)
+    return PreferencesOut(**data)
+
+
+@router.delete("/preferences", status_code=204)
+async def forget_preferences_endpoint(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> None:
+    await forget_preferences(db, current_user)
 
 
 @router.post("/forget", status_code=204)

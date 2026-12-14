@@ -103,3 +103,24 @@ class ProvenanceOut(BaseModel):
     fact: FactOut | None = None
     answer: AnswerOut | None = None
     history: list[MemoryEventOut]
+
+
+class PreferenceSignalOut(BaseModel):
+    id: str
+    job_id: str | None = None
+    action: str
+    weight: float
+    features: dict[str, Any] = {}
+    created_at: str | None = None
+
+
+class PreferencesOut(BaseModel):
+    enabled: bool
+    weights: dict[str, dict[str, float]] = {}
+    signal_count: int = 0
+    signals: list[PreferenceSignalOut] = []
+    updated_at: str | None = None
+
+
+class PreferenceToggleRequest(BaseModel):
+    enabled: bool

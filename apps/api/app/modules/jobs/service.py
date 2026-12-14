@@ -23,6 +23,7 @@ from app.db.models import (
     User,
 )
 from app.modules.jobs.schemas import CompanyOut, JobCardOut, JobDetailOut, JobPageOut
+from app.modules.memory.preferences import record_preference_signal
 
 
 def _encode_cursor(payload: dict[str, Any]) -> str:
@@ -193,6 +194,13 @@ async def get_job(db: AsyncSession, user: User | None, job_id: str) -> JobDetail
     )
 
 
+async def _company_name(db: AsyncSession, job: Job) -> str | None:
+    if not job.company_id:
+        return None
+    company = await db.get(Company, job.company_id)
+    return company.name if company else None
+
+
 async def set_saved(db: AsyncSession, user: User, job_id: str, saved: bool) -> None:
     job = await db.get(Job, job_id)
     if job is None:
@@ -203,6 +211,9 @@ async def set_saved(db: AsyncSession, user: User, job_id: str, saved: bool) -> N
             return
         raise ApiError(404, "NOT_FOUND", "Save a job from your matches first.")
     match.status = MatchStatus.saved if saved else MatchStatus.viewed
+    await record_preference_signal(
+        db, user, job, "saved" if saved else "unsaved", company_name=await _company_name(db, job)
+    )
     await db.commit()
 
 
@@ -211,4 +222,9 @@ async def dismiss_job(db: AsyncSession, user: User, job_id: str) -> None:
     if match is None:
         return
     match.status = MatchStatus.dismissed
+    job = await db.get(Job, job_id)
+    if job is not None:
+        await record_preference_signal(
+            db, user, job, "dismissed", company_name=await _company_name(db, job)
+        )
     await db.commit()

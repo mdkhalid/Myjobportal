@@ -947,8 +947,11 @@ async def get_reusable_answer(
 
 
 async def export_memory(db: AsyncSession, user: User) -> dict[str, Any]:
+    from app.modules.memory.preferences import get_preferences
+
     facts = await list_facts(db, user, include_superseded=True, limit=1000)
     answers = await list_answers(db, user, limit=1000)
+    preferences = await get_preferences(db, user, signals_limit=1000)
     rows = await db.scalars(
         select(MemoryEvent)
         .where(MemoryEvent.user_id == user.id)
@@ -959,5 +962,6 @@ async def export_memory(db: AsyncSession, user: User) -> dict[str, Any]:
         "exported_at": _now().isoformat(),
         "facts": [fact.model_dump() for fact in facts],
         "answers": [answer.model_dump() for answer in answers],
+        "preferences": preferences,
         "events": [_event_out(event).model_dump() for event in rows.all()],
     }

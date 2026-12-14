@@ -33,7 +33,7 @@ from app.modules.matching.scoring import _job_skills, _profile_skills, normalize
 from app.modules.memory.service import get_confirmed_facts
 from app.modules.resumes.service import resume_text_for_matching
 
-MODEL_VERSION = "matching-agent-v1-deterministic"
+MODEL_VERSION = "matching-agent-v2-deterministic+preferences"
 
 
 def skill_fact_ids(facts: list[UserFact]) -> dict[str, str]:
@@ -121,6 +121,7 @@ def score_candidates_tool(
     parsed: dict[str, Any] | None,
     facts: list[UserFact],
     jobs: list[Job],
+    preferences: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Deterministic scoring + evidence-cited evaluation per candidate."""
     resume_text = resume_text_for_matching(parsed)
@@ -129,7 +130,14 @@ def score_candidates_tool(
     evaluations: list[dict[str, Any]] = []
 
     for job in jobs:
-        result = score_job(profile=profile, parsed=parsed, resume_text=resume_text, job=job)
+        result = score_job(
+            profile=profile,
+            parsed=parsed,
+            resume_text=resume_text,
+            job=job,
+            preferences=preferences,
+            company_name=job.company.name if job.company else None,
+        )
         job_skills = _job_skills(job)
         matched = sorted(user_skills & job_skills)
         missing = [str(s) for s in result["missing_skills"]]
@@ -177,6 +185,8 @@ def score_candidates_tool(
                 "recency_score": result["recency_score"],
                 "llm_score": result["llm_score"],
                 "missing_skills": missing,
+                "preference_adjustment": float(result.get("preference_adjustment") or 0.0),
+                "preference_reasons": list(result.get("preference_reasons") or []),
                 "summary": str(fallback.get("summary") or ""),
                 "strengths": strengths,
                 "gaps": gaps,
@@ -195,6 +205,8 @@ def fallback_rationale(evaluation: dict[str, Any]) -> dict[str, Any]:
         "strengths": evaluation.get("fallback_rationale", {}).get("strengths", []),
         "concerns": evaluation.get("fallback_rationale", {}).get("concerns", []),
         "gaps": evaluation.get("gaps", []),
+        "learned_preferences": evaluation.get("preference_reasons", []),
+        "preference_adjustment": evaluation.get("preference_adjustment", 0.0),
         "evidence_valid": False,
     }
 
@@ -208,6 +220,8 @@ def agent_rationale(evaluation: dict[str, Any], *, agent_run_id: str) -> dict[st
             {"text": str(gap.get("text", "")), "evidence": []} for gap in evaluation.get("gaps", [])
         ],
         "agent_run_id": agent_run_id,
+        "learned_preferences": evaluation.get("preference_reasons", []),
+        "preference_adjustment": evaluation.get("preference_adjustment", 0.0),
         "evidence_valid": bool(evaluation.get("evidence_valid", True)),
     }
 

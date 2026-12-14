@@ -34,6 +34,7 @@ from app.modules.agent.tools import (
     score_candidates_tool,
     search_jobs_tool,
 )
+from app.modules.memory.preferences import get_learned_weights
 from app.modules.notifications.service import publish_notification
 
 MAX_STEPS = 8
@@ -190,11 +191,12 @@ async def run_matching_agent(
         )
 
         parsed = resume.parsed_json if isinstance(resume.parsed_json, dict) else None
+        learned = await get_learned_weights(db, str(user.id))
 
         def _score() -> list[dict[str, Any]]:
-            return score_candidates_tool(profile=profile, parsed=parsed, facts=facts, jobs=jobs)[
-                :limit
-            ]
+            return score_candidates_tool(
+                profile=profile, parsed=parsed, facts=facts, jobs=jobs, preferences=learned or None
+            )[:limit]
 
         start = time.perf_counter()
         evaluations = _score()
