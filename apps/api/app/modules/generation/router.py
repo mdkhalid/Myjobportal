@@ -31,6 +31,7 @@ def _out(generation: Generation) -> GenerationOut:
         result=generation.output_json if isinstance(generation.output_json, dict) else None,
         validation=generation.validation if isinstance(generation.validation, dict) else None,
         pdf_available=bool(generation.pdf_key),
+        style=str(getattr(generation, "style", None) or "classic"),
         prompt_version=str(generation.prompt_version),
         model=str(generation.model) if generation.model else None,
         error=generation.error,

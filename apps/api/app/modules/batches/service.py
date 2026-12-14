@@ -303,7 +303,12 @@ async def _run_item(db: AsyncSession, user: User, batch_id: str, item_id: str) -
     generation_id: str | None = None
     try:
         generation = await request_generation(
-            db, user, job_id=job_id, resume_id=resume_id or "", gen_type="tailored_resume"
+            db,
+            user,
+            job_id=job_id,
+            resume_id=resume_id or "",
+            gen_type="tailored_resume",
+            style=str((batch.options or {}).get("style") or "classic"),
         )
         generation_id = str(generation.id)
         if not (generation.status == GenStatus.succeeded):

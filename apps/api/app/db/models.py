@@ -517,6 +517,7 @@ class Generation(Base):
         Enum(GenStatus), nullable=False, default=GenStatus.queued
     )
     output_json: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    style: Mapped[str] = mapped_column(String(32), nullable=False, default="classic")
     pdf_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     validation: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
     prompt_version: Mapped[str] = mapped_column(String(100), nullable=False)

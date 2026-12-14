@@ -3,12 +3,52 @@ from __future__ import annotations
 import html
 from typing import Any
 
+RESUME_STYLES = ("classic", "modern", "compact")
+
+_STYLE_CSS: dict[str, str] = {
+    "classic": """
+body { font-family: Helvetica, Arial, sans-serif; margin: 40px; color: #111; }
+h1 { font-size: 22px; margin-bottom: 4px; }
+h2 { font-size: 14px; text-transform: uppercase; }
+""",
+    "modern": """
+body { font-family: 'Helvetica Neue', Arial, sans-serif; margin: 48px 56px; color: #1f2937; }
+h1 { font-size: 26px; margin-bottom: 4px; color: #1d4ed8; }
+h2 { font-size: 14px; text-transform: uppercase; color: #1d4ed8;
+     border-bottom: 2px solid #bfdbfe; padding-bottom: 3px; }
+section.exp { border-left: 3px solid #dbeafe; padding-left: 10px; margin-top: 10px; }
+""",
+    "compact": """
+body { font-family: Helvetica, Arial, sans-serif; margin: 24px; color: #111;
+       font-size: 10px; line-height: 1.35; }
+h1 { font-size: 18px; margin-bottom: 2px; }
+h2 { font-size: 11px; text-transform: uppercase; margin: 0.6em 0 0.3em; }
+ul { margin: 0.2em 0 0.5em; }
+""",
+}
+
+# style -> (font size, leading, x margin, y start, max chars per PDF line)
+_PDF_METRICS: dict[str, tuple[int, int, int, int, int]] = {
+    "classic": (11, 14, 50, 750, 140),
+    "modern": (11, 15, 56, 762, 150),
+    "compact": (9, 11, 36, 776, 185),
+}
+
+
+def normalize_style(style: str | None) -> str:
+    """Validate a resume style name. Pure; raises ValueError when unknown."""
+    value = (style or "classic").strip().lower()
+    if value not in RESUME_STYLES:
+        raise ValueError(f"Invalid resume style: {style!r} (expected one of {RESUME_STYLES})")
+    return value
+
 
 def _escape(value: object) -> str:
     return html.escape(str(value or ""))
 
 
-def render_resume_html(data: dict[str, Any]) -> str:
+def render_resume_html(data: dict[str, Any], style: str = "classic") -> str:
+    style = normalize_style(style)
     contact_raw = data.get("contact") or {}
     contact: dict[str, Any] = contact_raw if isinstance(contact_raw, dict) else {}
     skills_raw = data.get("skills") or []
@@ -16,7 +56,10 @@ def render_resume_html(data: dict[str, Any]) -> str:
     experience_raw = data.get("experience") or []
     experience: list[Any] = list(experience_raw) if isinstance(experience_raw, list) else []
 
-    skill_items = "".join(f"<li>{_escape(s)}</li>" for s in skills)
+    if style == "classic":
+        skills_html = "<ul>" + "".join(f"<li>{_escape(s)}</li>" for s in skills) + "</ul>"
+    else:
+        skills_html = f"<p>{_escape(', '.join(str(s) for s in skills))}</p>"
     exp_blocks: list[str] = []
     for exp in experience:
         if not isinstance(exp, dict):
@@ -28,11 +71,12 @@ def render_resume_html(data: dict[str, Any]) -> str:
         bullets = "".join(f"<li>{_escape(b)}</li>" for b in bullets_list)
         period = f"{_escape(exp.get('start') or '')} - {_escape(exp.get('end') or 'Present')}"
         exp_blocks.append(
-            f"<section><h3>{title} — {company}</h3>"
+            f"<section class='exp'><h3>{title} — {company}</h3>"
             f"<p class='period'>{period}</p><ul>{bullets}</ul></section>"
         )
 
-    meta_line = " · ".join(
+    meta_separator = " | " if style == "modern" else " · "
+    meta_line = meta_separator.join(
         _escape(part)
         for part in (
             contact.get("email") or "",
@@ -42,29 +86,30 @@ def render_resume_html(data: dict[str, Any]) -> str:
     )
     return f"""<!doctype html>
 <html><head><meta charset="utf-8"><style>
-body {{ font-family: Helvetica, Arial, sans-serif; margin: 40px; color: #111; }}
-h1 {{ font-size: 22px; margin-bottom: 4px; }}
-h2 {{ font-size: 14px; text-transform: uppercase; }}
+{_STYLE_CSS[style]}
 h2 {{ border-bottom: 1px solid #999; padding-bottom: 4px; }}
-.period {{ color: #555; font-size: 12px; }}
-.meta {{ color: #444; font-size: 13px; }}
-</style></head><body>
+.period {{ color: #555; }}
+.meta {{ color: #444; }}
+</style></head><body data-style="{style}">
 <h1>{_escape(contact.get("name") or "Candidate")}</h1>
 <p class="meta">{meta_line}</p>
 <h2>Summary</h2><p>{_escape(data.get("summary") or "")}</p>
-<h2>Skills</h2><ul>{skill_items}</ul>
+<h2>Skills</h2>{skills_html}
 <h2>Experience</h2>{"".join(exp_blocks)}
 </body></html>"""
 
 
-def render_pdf_bytes(data: dict[str, Any]) -> bytes:
+def render_pdf_bytes(data: dict[str, Any], style: str = "classic") -> bytes:
     """Render a minimal PDF without external binaries.
 
     Keeps Phase 1 dependency-light: the HTML is the source of truth and the
     PDF embeds the same text so it stays downloadable and ATS-parseable.
-    A headless-browser renderer can replace this in later phases.
+    A headless-browser renderer can replace this in later phases. The style
+    changes layout metrics (font/leading/margins) and the embedded HTML;
+    the text content itself is identical across styles.
     """
-    html_text = render_resume_html(data)
+    style = normalize_style(style)
+    html_text = render_resume_html(data, style=style)
     contact_raw = data.get("contact") or {}
     contact: dict[str, Any] = contact_raw if isinstance(contact_raw, dict) else {}
     skills_raw = data.get("skills") or []
@@ -87,9 +132,10 @@ def render_pdf_bytes(data: dict[str, Any]) -> bytes:
     def esc(text: str) -> str:
         return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
-    commands = ["BT /F1 11 Tf 14 TL 50 750 Td"]
+    font_size, leading, x_margin, y_start, max_chars = _PDF_METRICS[style]
+    commands = [f"BT /F1 {font_size} Tf {leading} TL {x_margin} {y_start} Td"]
     for line in lines:
-        commands.append(f"({esc(line)[:140]}) Tj T*")
+        commands.append(f"({esc(line)[:max_chars]}) Tj T*")
     commands.append("ET")
     stream = ("\n".join(commands) + "\n%HTML%\n" + html_text).encode("utf-8", errors="ignore")
 

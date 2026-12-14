@@ -19,6 +19,7 @@ class GenerationOut(BaseModel):
     result: dict[str, Any] | None = None
     validation: dict[str, Any] | None = None
     pdf_available: bool = False
+    style: str = "classic"
     prompt_version: str | None = None
     model: str | None = None
     error: str | None = None

@@ -9,6 +9,7 @@ export function GeneratePage() {
   const queryClient = useQueryClient();
   const [generationId, setGenerationId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [style, setStyle] = useState("classic");
 
   const jobQuery = useQuery({ queryKey: ["job", jobId], queryFn: () => api.getJob(jobId ?? ""), enabled: Boolean(jobId) });
   const resumesQuery = useQuery({ queryKey: ["resumes"], queryFn: () => api.listResumes() });
@@ -26,7 +27,12 @@ export function GeneratePage() {
 
   const createMutation = useMutation({
     mutationFn: () =>
-      api.createGeneration({ job_id: jobId ?? "", resume_id: master?.id ?? "", type: "tailored_resume" }),
+      api.createGeneration({
+        job_id: jobId ?? "",
+        resume_id: master?.id ?? "",
+        type: "tailored_resume",
+        style,
+      }),
     onSuccess: async (result) => {
       setGenerationId(result.generation_id);
       setMessage("Generating your tailored resume…");
@@ -86,6 +92,14 @@ export function GeneratePage() {
           anything cannot be verified.
         </p>
         <div className="actions left">
+          <label>
+            Style{" "}
+            <select aria-label="Resume style" value={style} onChange={(e) => setStyle(e.target.value)}>
+              <option value="classic">Classic</option>
+              <option value="modern">Modern</option>
+              <option value="compact">Compact</option>
+            </select>
+          </label>
           <button
             type="button"
             className="button"
@@ -116,6 +130,10 @@ export function GeneratePage() {
       {result.summary || (result.skills?.length ?? 0) > 0 ? (
         <div className="card">
           <h2>Preview</h2>
+          <p className="muted">
+            Style: <span className="badge">{generation?.style ?? style}</span> — content is
+            identical across styles; only layout changes (all ATS-parseable, single column).
+          </p>
           {result.summary ? <p>{result.summary}</p> : null}
           {result.skills?.length ? (
             <>

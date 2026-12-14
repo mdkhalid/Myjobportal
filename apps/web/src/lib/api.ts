@@ -130,6 +130,7 @@ export interface GenerationOut {
   result: Record<string, unknown> | null;
   validation: Record<string, unknown> | null;
   pdf_available: boolean;
+  style: string;
   prompt_version: string | null;
   model: string | null;
   error: string | null;

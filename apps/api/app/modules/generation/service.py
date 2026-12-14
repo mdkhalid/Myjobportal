@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
 from app.db.models import Generation, GenStatus, GenType, Job, Resume, User
-from app.integrations.pdf import render_pdf_bytes
+from app.integrations.pdf import RESUME_STYLES, normalize_style, render_pdf_bytes
 from app.integrations.storage import get_storage
 from app.modules.generation.tailor import tailor_resume
 from app.modules.generation.validator import validate_tailored
@@ -18,8 +18,8 @@ from app.modules.notifications.service import publish_notification
 PROMPT_VERSION = "tailor-v1-deterministic"
 
 
-def _idempotency_key(resume_id: str, job_id: str, gen_type: str) -> str:
-    raw = f"{resume_id}|{job_id}|{gen_type}|{PROMPT_VERSION}"
+def _idempotency_key(resume_id: str, job_id: str, gen_type: str, style: str = "classic") -> str:
+    raw = f"{resume_id}|{job_id}|{gen_type}|{style}|{PROMPT_VERSION}"
     return hashlib.sha256(raw.encode()).hexdigest()[:64]
 
 
@@ -39,7 +39,14 @@ async def request_generation(
     gen_type: str = "tailored_resume",
     style: str = "classic",
 ) -> Generation:
-    _ = style
+    try:
+        parsed_style = normalize_style(style)
+    except ValueError as exc:
+        raise ApiError(
+            422,
+            "VALIDATION_ERROR",
+            f"Invalid resume style: {style!r} (expected one of {', '.join(RESUME_STYLES)})",
+        ) from exc
     try:
         parsed_type = GenType(gen_type)
     except ValueError as exc:
@@ -54,7 +61,7 @@ async def request_generation(
     if not isinstance(resume.parsed_json, dict):
         raise ApiError(422, "VALIDATION_ERROR", "Resume has not been parsed yet.")
 
-    key = _idempotency_key(str(resume.id), str(job.id), gen_type)
+    key = _idempotency_key(str(resume.id), str(job.id), gen_type, parsed_style)
     existing = await db.scalar(select(Generation).where(Generation.idempotency_key == key))
     if existing is not None and existing.status == GenStatus.succeeded:
         return existing
@@ -65,6 +72,7 @@ async def request_generation(
         resume_id=resume.id,
         type=parsed_type,
         status=GenStatus.queued,
+        style=parsed_style,
         prompt_version=PROMPT_VERSION,
         idempotency_key=key,
     )
@@ -73,6 +81,7 @@ async def request_generation(
         await db.flush()
     else:
         generation.status = GenStatus.queued
+        generation.style = parsed_style
         generation.error = None
 
     generation.status = GenStatus.running
@@ -118,7 +127,7 @@ async def request_generation(
         )
         return generation
 
-    pdf_bytes = render_pdf_bytes(output)
+    pdf_bytes = render_pdf_bytes(output, style=parsed_style)
     file_key = f"users/{user.id}/generations/{generation.id}/resume.pdf"
     storage = get_storage()
     await storage.put(file_key, pdf_bytes)
