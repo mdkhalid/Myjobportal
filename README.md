@@ -180,8 +180,14 @@ pnpm build
   `saved_search.match` notifications, manually, per-search, or from the ARQ
   worker cron (every 30 min). Jobs page has a saved-searches panel. Email
   digests/quiet hours remain deferred (no mail provider wired).
+- [x] Adversarial claim/factuality eval gate (F-PLAT-07): the validator now
+  grounds titles/dates/years/metrics/skills/technologies/education/projects
+  in the master resume (provenance via `source_index`), and a 14-fixture
+  adversarial eval (inflated/invented claims + prompt injection) must ship
+  0 unsupported claims — enforced in CI as a dedicated step and a pytest
+  gate (`python -m tests.run_claim_eval`).
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
   pilot), streaming live view, then the remaining hardening items
-  (RLS enablement, adversarial eval gate).
+  (RLS enablement, cost/quota dashboards).
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
