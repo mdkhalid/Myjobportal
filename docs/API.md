@@ -11,8 +11,9 @@ Base URL: `/api/v1` · Content type: `application/json` (except uploads/SSE) · 
 > | Apply & handoff | `POST /agent/apply/attempts` `{batch_id, item_id, dry_run}`, `GET /agent/apply/attempts/{id}`, `POST /batches/{id}/handoff/{item_id}` `{answers, consent_to_reuse_answers}`; browser evidence `{browser: {outcome, blocker, confirmation_hash, final_url, steps, screenshot_key}}` | Streaming live view not wired (handoff is API answers + `awaiting_user`); sensitive values are refused (`422`) instead of forwarded. Real runs need the browser worker configured (`FEATURE_BROWSER_WORKER` + optional `browser` extra), a ToS-**reviewed** adapter, and `auto_apply` consent — otherwise they park at `awaiting_user` (`browser_worker_not_configured`) or fail the checklist (`adapter_tos_not_reviewed`). Only explicit confirmations count as `submitted` |
 > | Portals & consent | `GET /portals` (bare list; `id`, nested `account.status`), `POST /portals/{id}/connect` (202, `live_view_url: null`), `GET /portals/accounts`, `DELETE /portals/{id}`, `POST/GET /consents`, admin `GET/PATCH /admin/portals` | Live view not wired; `create` mode does not yet require a distinct `auto_create_accounts` consent (account creation deferred); admin paths are `/admin/portals`, not `/admin/adapters` |
 > | Memory | Facts/answers CRUD + confirm + forget + provenance + `POST /memory/facts/sync`; answers ranked by deterministic token similarity; preference learning (`GET /memory/preferences`, `POST /memory/preferences/toggle`, `DELETE /memory/preferences`) feeding a capped ±15pt adjustment in matching/agent scores | `GET /memory/export` is a synchronous JSON download, not `202` + ZIP/task; embeddings are stored null until an embedding provider exists; no global de-identified learning aggregates |
+> | Usage & quotas | `GET /usage/me` (period `totals`, `quotas` map of used/limit/remaining/percent/warning/exceeded/reset_at, 14-day `daily`, `notes`); admin `GET /admin/llm/usage` (totals, budget, by_model, by_purpose, top_users, overrides), `POST /admin/users/{id}/quota` `{overrides}`, `DELETE /admin/users/{id}/quota`; new generations/applications over the monthly quota and new batches over the daily cap return `402 QUOTA_EXCEEDED` | Deterministic local cost is $0/null tokens; browser spend and per-adapter live submission caps are unmetered; cache-hit rate, anomaly alerts, and preflight quota readout are deferred; admin-wide reads use the owner connection (RLS FORCE/app-role switch pending) |
 >
-> New error codes in use: `AGENT_JOB_NOT_RETRIEVED`, `AGENT_STEP_BUDGET`, `PORTAL_NOT_ALLOWLISTED`, `CONSENT_REQUIRED`, `ADAPTER_DISABLED`, `BATCH_BUDGET_EXCEEDED`.
+> New error codes in use: `AGENT_JOB_NOT_RETRIEVED`, `AGENT_STEP_BUDGET`, `PORTAL_NOT_ALLOWLISTED`, `CONSENT_REQUIRED`, `ADAPTER_DISABLED`, `BATCH_BUDGET_EXCEEDED`, `QUOTA_EXCEEDED` (402).
 
 ## 1. Conventions
 
@@ -510,13 +511,13 @@ Polling fallback:
 | POST | `/admin/sources/{id}/sync` | trigger ingest |
 | GET | `/admin/tasks?status=&task_name=` | task monitor |
 | POST | `/admin/tasks/{id}/replay` | requeue a dead task |
-| GET | `/admin/llm/usage?from=&to=&group_by=purpose|model|user` | cost/tokens |
+| GET | `/admin/llm/usage` | cost/tokens dashboard (**implemented**: totals, by model/purpose, top users, budget, overrides; `from/to/group_by` filters not yet supported) |
 | GET | `/admin/portals` / PATCH `/admin/portals/{id}` | adapter health, enable/disable, version (**implemented**; `/admin/adapters` is the target name, canary still deferred) |
 | POST | `/admin/adapters/{id}/canary` | dry-run adapter check |
 | GET | `/admin/batches?status=` | batch monitor |
 | GET | `/admin/consents?user_id=` | consent audit |
 | GET | `/admin/users?q=` | lookup |
-| POST | `/admin/users/{id}/quota` | override quota |
+| POST | `/admin/users/{id}/quota` | per-user quota override (**implemented**: POST upserts `{overrides}`, DELETE clears; admin UI in `/app/admin`) |
 | GET | `/admin/flags` / PATCH | feature flags |
 
 All admin writes append to `audit_logs`. Reading user memories or resume content requires break-glass and is audited.
@@ -539,6 +540,8 @@ All admin writes append to `audit_logs`. Reading user memories or resume content
 | Memory writes | 120/hour per user |
 | SSE connections | 3 concurrent per user |
 | Admin | 300/min per admin |
+
+> **Enforced in Phase 2 (quotas, not the per-IP windows above):** monthly generation/application limits and the daily batch-creation cap return `402 QUOTA_EXCEEDED` with `details.{metric,limit,used,reset_at}`; defaults are 200 generations / 300 applications per month and 50 batches/day, overridable per user via `/admin/users/{id}/quota`. The shorter windows in this table (e.g. 10 batches/day) remain target middleware rate limits, not yet enforced.
 
 Additional hard gates: one in-flight apply attempt per user per portal domain; per-adapter daily application caps; global batch budget ceiling.
 

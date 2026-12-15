@@ -578,7 +578,7 @@ Acceptance criteria
 - Feature flag wrapped if risky; rollback path documented.
 - Docs updated (API/LLD/FEATURES) and reviewed.
 
-## 12. Implementation status (2026-12-14)
+## 12. Implementation status (2026-12-15)
 
 Phase 0–1 features are implemented as recorded in the phase notes. Phase 2 backend slices landed this session; criteria above remain the target contract — statuses below call out partial/deferred parts honestly rather than ticking boxes.
 
@@ -597,10 +597,10 @@ Phase 0–1 features are implemented as recorded in the phase notes. Phase 2 bac
 | F-AGT-04 | ⬜ Not implemented (clarification requests) |
 | F-GEN-09 | ✅ Generation-only batch implemented; apply-after-generate is the portal slice |
 | F-BATCH-01 | ✅ Implemented (selected/all snapshot; default 25, hard cap 50, `over_limit` reported) |
-| F-BATCH-02 | Partial: exclusions/portals/cost reported and budget ceiling enforced; per-plan quota (`402`) not implemented |
+| F-BATCH-02 | Partial: exclusions/portals/cost reported and budget ceiling enforced; monthly generation/application + daily batch caps now return `402 QUOTA_EXCEEDED` (F-GEN-08/F-BATCH-05, phase2_011); preflight quota-remaining readout in the create response is still deferred |
 | F-BATCH-03 | Partial: generation stages + per-item SSE implemented; apply stages execute via the guarded browser driver when configured+reviewed (dry-run default), streaming live view deferred |
 | F-BATCH-04 | Partial: pause (draft/queued only — execution is inline), resume, cancel, retry implemented |
-| F-BATCH-05 | Partial: per-batch ceiling check implemented at $0/item deterministic cost; daily/per-adapter caps deferred |
+| F-BATCH-05 | Partial: per-batch ceiling check at $0/item deterministic cost + per-user daily batch-creation cap enforced (configurable, admin-overridable, `402`); per-adapter live application cap and real-spend pause await the reviewed pilot worker |
 | F-PORT-01 | Partial: allowlist guard + instant disable implemented; per-adapter ToS review still `not_recorded` for pilot adapters |
 | F-PORT-02 | Partial: deterministic canonical filling (facts → answer bank) + live-page filling by the guarded driver implemented; per-line upload uses only the generated PDF (driver-level upload wiring lands with the first reviewed adapter) |
 | F-PORT-03 | ⬜ Not implemented (connect records `needs_login` only; no account creation, no distinct `auto_create_accounts` consent check yet) |
@@ -616,3 +616,5 @@ Phase 0–1 features are implemented as recorded in the phase notes. Phase 2 bac
 | F-PLAT-07 | ✅ Implemented for the deterministic path: strengthened validator (provenance dates/titles, bullet years/metrics, summary numbers, skills/technologies, education/projects) + 14-fixture adversarial eval (`generation/eval.py`) with 0 unsupported shipped claims, enforced in CI. LLM-provider fixtures join when a provider is wired; production sampled audits/kill switch deferred |
 | F-BATCH-03 (UI) | ✅ Batch control room shipped (`/app/batches`): preflight, lifecycle, retry, per-item attempts + handoff; SSE invalidation on `batch.*` events |
 | F-PORT-01/04 (UI) | ✅ Portals page shipped (`/app/portals`): connect/revoke + consent controls; live view still not wired (explicit messaging) |
+| F-GEN-08 | ✅ Implemented (phase2_011): monthly generation/application quotas + daily batch cap; 80% warning and `exceeded` in `GET /usage/me`; hard `402 QUOTA_EXCEEDED` on new generations/applications/batch creation; calendar-month reset via the period window; per-user admin override. Plan/billing UI and upgrade flow deferred to Phase 4 |
+| F-ADM-03 | ✅ Implemented (phase2_011): `GET /admin/llm/usage` totals + by-model/purpose + top users + budget-vs-actual + overrides; `POST/DELETE /admin/users/{id}/quota` with an admin console UI in `/app/admin`; cache-hit rate, anomaly alerts, and browser-spend metering deferred (no paid LLM/browser provider reports cost yet) |
