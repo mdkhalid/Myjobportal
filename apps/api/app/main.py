@@ -17,6 +17,7 @@ from app.modules.generation.router import router as generation_router
 from app.modules.ingestion.router import router as ingestion_router
 from app.modules.jobs.router import router as jobs_router
 from app.modules.matching.router import router as matching_router
+from app.modules.matching.tasks_router import admin_router as tasks_admin_router
 from app.modules.matching.tasks_router import router as tasks_router
 from app.modules.memory.router import router as memory_router
 from app.modules.notifications.router import router as notifications_router
@@ -84,6 +85,7 @@ def create_app() -> FastAPI:
     app.include_router(matching_router, prefix="/api/v1")
     app.include_router(notifications_router, prefix="/api/v1")
     app.include_router(tasks_router, prefix="/api/v1")
+    app.include_router(tasks_admin_router, prefix="/api/v1")
     app.include_router(generation_router, prefix="/api/v1")
     app.include_router(applications_router, prefix="/api/v1")
     app.include_router(memory_router, prefix="/api/v1")
