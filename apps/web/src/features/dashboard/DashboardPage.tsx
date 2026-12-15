@@ -4,11 +4,21 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../../app/AuthProvider";
 import { api } from "../../lib/api";
 
+const QUOTA_LABELS: Record<string, string> = {
+  monthly_generation_limit: "Tailored resumes",
+  monthly_application_limit: "Applications",
+  daily_batch_limit: "Batches today",
+};
+
 export function DashboardPage() {
   const { user } = useAuth();
   const resumes = useQuery({ queryKey: ["resumes"], queryFn: () => api.listResumes() });
-  const matches = useQuery({ queryKey: ["matches", {}], queryFn: () => api.listMatches({ limit: 5 }) });
+  const matches = useQuery({
+    queryKey: ["matches", {}],
+    queryFn: () => api.listMatches({ limit: 5 }),
+  });
   const applications = useQuery({ queryKey: ["applications"], queryFn: () => api.listApplications() });
+  const usage = useQuery({ queryKey: ["usage-me"], queryFn: () => api.getMyUsage() });
 
   const hasResume = (resumes.data?.length ?? 0) > 0;
   const matchCount = matches.data?.items.length ?? 0;
@@ -46,6 +56,33 @@ export function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      {usage.data ? (
+        <div className="card">
+          <h2>Usage &amp; limits</h2>
+          <div className="list">
+            {Object.entries(usage.data.quotas).map(([key, metric]) => (
+              <div key={key} className="row between">
+                <span>{QUOTA_LABELS[key] ?? key}</span>
+                <span className="muted">
+                  {metric.limit == null
+                    ? `${metric.used} used · unlimited`
+                    : `${metric.used} / ${metric.limit}`}
+                  {metric.exceeded ? (
+                    <span className="badge">Limit reached</span>
+                  ) : metric.warning ? (
+                    <span className="badge">Near limit</span>
+                  ) : null}
+                </span>
+              </div>
+            ))}
+          </div>
+          <p className="muted">
+            Metered cost this month: ${usage.data.totals.cost_usd.toFixed(2)}. Deterministic local
+            runs are $0; LLM and browser spend meter when providers are wired.
+          </p>
+        </div>
+      ) : null}
 
       <div className="card">
         <h2>Next steps</h2>

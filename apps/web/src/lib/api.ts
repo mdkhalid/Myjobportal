@@ -359,6 +359,88 @@ export interface SkillGapsOut {
   matches_considered: number;
 }
 
+export interface QuotaMetric {
+  limit: number | null;
+  used: number;
+  remaining: number | null;
+  percent: number | null;
+  warning: boolean;
+  exceeded: boolean;
+  period: string;
+  reset_at: string | null;
+}
+
+export interface UsageTotals {
+  generations: number;
+  generations_succeeded: number;
+  agent_runs: number;
+  applications: number;
+  batches: number;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+}
+
+export interface UsagePoint {
+  date: string;
+  generations: number;
+  agent_runs: number;
+  applications: number;
+  cost_usd: number;
+}
+
+export interface UsageMeOut {
+  period: Record<string, string | null>;
+  totals: UsageTotals;
+  quotas: Record<string, QuotaMetric>;
+  daily: UsagePoint[];
+  notes: string[];
+}
+
+export interface UsageModelBreakdown {
+  model: string;
+  generations: number;
+  agent_runs: number;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+}
+
+export interface UsagePurposeBreakdown {
+  purpose: string;
+  kind: string;
+  count: number;
+  cost_usd: number;
+}
+
+export interface TopUserUsage {
+  user_id: string;
+  email: string | null;
+  generations: number;
+  cost_usd: number;
+}
+
+export interface QuotaOverrideOut {
+  user_id: string;
+  email: string | null;
+  overrides: Record<string, number | null>;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+
+export interface AdminUsageOut {
+  period: Record<string, string | null>;
+  users: number;
+  totals: UsageTotals;
+  budget: Record<string, number | null>;
+  by_model: UsageModelBreakdown[];
+  by_purpose: UsagePurposeBreakdown[];
+  daily: UsagePoint[];
+  top_users: TopUserUsage[];
+  overrides: QuotaOverrideOut[];
+  notes: string[];
+}
+
 class ApiError extends Error {
   constructor(
     public status: number,
@@ -701,4 +783,14 @@ export const api = {
     if (!response.ok) throw await parseError(response);
     return response.blob();
   },
+  // Usage, quotas & cost governance (Phase 2)
+  getMyUsage: () => apiFetch<UsageMeOut>("/api/v1/usage/me"),
+  getAdminUsage: () => apiFetch<AdminUsageOut>("/api/v1/admin/llm/usage"),
+  setUserQuota: (userId: string, overrides: Record<string, number | null>) =>
+    apiFetch<QuotaOverrideOut>(`/api/v1/admin/users/${userId}/quota`, {
+      method: "POST",
+      body: JSON.stringify({ overrides }),
+    }),
+  clearUserQuota: (userId: string) =>
+    apiFetch<void>(`/api/v1/admin/users/${userId}/quota`, { method: "DELETE" }),
 };
