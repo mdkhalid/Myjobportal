@@ -22,6 +22,7 @@ from app.db.models import (
 )
 from app.modules.applications.schemas import ApplicationOut
 from app.modules.jobs.service import _card
+from app.modules.usage.service import enforce_application_quota
 
 ALLOWED_TRANSITIONS: dict[AppStatus, set[AppStatus]] = {
     AppStatus.draft: {AppStatus.ready, AppStatus.submitted, AppStatus.withdrawn},
@@ -97,6 +98,8 @@ async def create_application(
         parsed_method = AppMethod(method)
     except ValueError as exc:
         raise ApiError(422, "VALIDATION_ERROR", f"Invalid method: {method}") from exc
+
+    await enforce_application_quota(db, user)
 
     now = datetime.now(timezone.utc)
     status = (

@@ -43,6 +43,7 @@ from app.modules.batches.schemas import (
 )
 from app.modules.generation.service import request_generation
 from app.modules.notifications.service import publish_event
+from app.modules.usage.service import enforce_daily_batch_cap
 
 RUNNING_STAGES = {
     ApplyStage.generating_resume,
@@ -186,6 +187,7 @@ def _candidate(job: Job | None, match: Match | None, applied: set[str]) -> dict[
 
 
 async def create_batch(db: AsyncSession, user: User, payload: BatchCreateRequest) -> BatchDetailOut:
+    await enforce_daily_batch_cap(db, user)
     resume = await get_master_resume_tool(db, str(user.id), payload.resume_id)
     applied = await _applied_job_ids(db, user)
     selection = payload.selection

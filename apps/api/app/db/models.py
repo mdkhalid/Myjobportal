@@ -1141,6 +1141,31 @@ class ApplyAttempt(Base):
     user: Mapped[User] = relationship(back_populates="apply_attempts")
 
 
+class UserQuotaOverride(Base):
+    """Per-user quota/limit overrides (F-GEN-08, F-ADM-03).
+
+    Keys absent from ``overrides`` fall back to global settings; an explicit
+    JSON ``null`` for a key means unlimited for that user. ``updated_by``
+    records the admin who last wrote the row.
+    """
+
+    __tablename__ = "user_quota_overrides"
+
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    overrides: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False, default=dict)
+    updated_by: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
 __all__ = [
     "AgentRun",
     "AgentStep",
@@ -1185,6 +1210,7 @@ __all__ = [
     "User",
     "UserFact",
     "UserProfile",
+    "UserQuotaOverride",
     "UserRole",
     "UserStatus",
 ]

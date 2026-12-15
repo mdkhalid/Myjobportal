@@ -14,6 +14,7 @@ from app.integrations.storage import get_storage
 from app.modules.generation.tailor import tailor_resume
 from app.modules.generation.validator import validate_tailored
 from app.modules.notifications.service import publish_notification
+from app.modules.usage.service import enforce_generation_quota
 
 PROMPT_VERSION = "tailor-v1-deterministic"
 
@@ -65,6 +66,9 @@ async def request_generation(
     existing = await db.scalar(select(Generation).where(Generation.idempotency_key == key))
     if existing is not None and existing.status == GenStatus.succeeded:
         return existing
+
+    if existing is None:
+        await enforce_generation_quota(db, user)
 
     generation = existing or Generation(
         user_id=user.id,

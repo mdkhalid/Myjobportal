@@ -33,6 +33,15 @@ class Settings(BaseSettings):
     batch_max_items: int = 25
     batch_hard_cap: int = 50
 
+    # Usage quotas and cost governance (F-GEN-08, F-BATCH-05, F-ADM-03).
+    # Positive values are global defaults; an admin override can raise,
+    # lower, or null (unlimited) them per user, and a default <= 0 disables.
+    monthly_generation_limit: int = 200
+    monthly_application_limit: int = 300
+    daily_batch_limit: int = 50
+    monthly_budget_usd: float = 50.0
+    quota_warning_threshold: float = 0.8
+
     feature_auto_apply: bool = False
     feature_browser_worker: bool = False
     browser_worker_timeout_seconds: int = 120
