@@ -212,9 +212,13 @@ pnpm build
   `GET /admin/llm/usage` totals/by-model/top-users/budget, per-user quota
   overrides (`POST/DELETE /admin/users/{id}/quota`), and `402 QUOTA_EXCEEDED`
   enforcement for new generations/applications and the daily batch cap.
+- [x] Admin task monitor + replay (F-ADM-02): `GET /admin/tasks` filters/detail,
+  `POST /admin/tasks/{id}/replay` for failed/dead `parse_resume` runs via an
+  allowlisted idempotent handler with 409 guards and a `payload.replays` audit;
+  Admin console Task monitor with a Replay button.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
-  pilot — seeded adapters stay unreviewed), then admin task/DLQ monitor +
-  replay (F-ADM-02); email digests, async export ZIP, and hybrid/LLM recall
-  remain deferred.
+  pilot — seeded adapters stay unreviewed); email digests, async export ZIP,
+  hybrid/LLM recall, the RLS app-role switch, and the dedicated admin
+  audit/break-glass console remain deferred.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

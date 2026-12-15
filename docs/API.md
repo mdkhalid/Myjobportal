@@ -509,8 +509,8 @@ Polling fallback:
 | GET | `/admin/sources` | list + health |
 | PATCH | `/admin/sources/{id}` | enable/disable, update config |
 | POST | `/admin/sources/{id}/sync` | trigger ingest |
-| GET | `/admin/tasks?status=&task_name=` | task monitor |
-| POST | `/admin/tasks/{id}/replay` | requeue a dead task |
+| GET | `/admin/tasks` / `/admin/tasks/{id}` | task monitor + detail (**implemented**: `status`/`task_name`/`user_id` filters, admin-only) |
+| POST | `/admin/tasks/{id}/replay` | replay failed/dead task (**implemented**: allowlisted idempotent `parse_resume` handler, 409 state/type guards, `payload.replays` audit; unsupported types `REPLAY_UNSUPPORTED`) |
 | GET | `/admin/llm/usage` | cost/tokens dashboard (**implemented**: totals, by model/purpose, top users, budget, overrides; `from/to/group_by` filters not yet supported) |
 | GET | `/admin/portals` / PATCH `/admin/portals/{id}` | adapter health, enable/disable, version (**implemented**; `/admin/adapters` is the target name, canary still deferred) |
 | POST | `/admin/adapters/{id}/canary` | dry-run adapter check |
