@@ -56,6 +56,8 @@ const mocks = vi.hoisted(() => ({
   })),
   setUserQuota: vi.fn(async () => ({})),
   clearUserQuota: vi.fn(async () => undefined),
+  listAdminTasks: vi.fn(async (): Promise<any[]> => []),
+  replayAdminTask: vi.fn(async () => ({})),
 }));
 
 vi.mock("../../app/AuthProvider", () => ({
@@ -76,6 +78,8 @@ vi.mock("../../lib/api", () => ({
     getAdminUsage: mocks.getAdminUsage,
     setUserQuota: mocks.setUserQuota,
     clearUserQuota: mocks.clearUserQuota,
+    listAdminTasks: mocks.listAdminTasks,
+    replayAdminTask: mocks.replayAdminTask,
   },
 }));
 
@@ -97,6 +101,8 @@ beforeEach(() => {
   mocks.getAdminUsage.mockClear();
   mocks.setUserQuota.mockClear();
   mocks.clearUserQuota.mockClear();
+  mocks.listAdminTasks.mockClear();
+  mocks.replayAdminTask.mockClear();
 });
 
 describe("AdminPage", () => {
@@ -144,5 +150,46 @@ describe("AdminPage", () => {
         monthly_generation_limit: 50,
       }),
     );
+  });
+
+  it("replays a failed task from the task monitor", async () => {
+    mocks.listAdminTasks.mockResolvedValue([
+      {
+        id: "task-1",
+        task_name: "parse_resume",
+        queue: "default",
+        status: "failed",
+        user_id: "u1",
+        attempts: 1,
+        error: "Could not parse resume",
+        correlation_id: "c1",
+        created_at: null,
+        started_at: null,
+        finished_at: null,
+      },
+      {
+        id: "task-2",
+        task_name: "run_matching_agent",
+        queue: "default",
+        status: "succeeded",
+        user_id: "u1",
+        attempts: 0,
+        error: null,
+        correlation_id: "c2",
+        created_at: null,
+        started_at: null,
+        finished_at: null,
+      },
+    ]);
+    renderPage();
+
+    expect(await screen.findByText(/task monitor/i)).toBeInTheDocument();
+    expect(await screen.findByText(/parse_resume/i)).toBeInTheDocument();
+
+    const replayButtons = await screen.findAllByRole("button", { name: /replay/i });
+    expect(replayButtons).toHaveLength(1);
+    fireEvent.click(replayButtons[0]);
+
+    await waitFor(() => expect(mocks.replayAdminTask).toHaveBeenCalledWith("task-1"));
   });
 });

@@ -428,6 +428,21 @@ export interface QuotaOverrideOut {
   updated_at: string | null;
 }
 
+export interface AdminTaskOut {
+  id: string;
+  task_name: string;
+  queue: string | null;
+  status: string;
+  user_id: string | null;
+  attempts: number;
+  error: string | null;
+  correlation_id: string | null;
+  created_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  payload?: Record<string, unknown>;
+}
+
 export interface AdminUsageOut {
   period: Record<string, string | null>;
   users: number;
@@ -793,4 +808,15 @@ export const api = {
     }),
   clearUserQuota: (userId: string) =>
     apiFetch<void>(`/api/v1/admin/users/${userId}/quota`, { method: "DELETE" }),
+  listAdminTasks: (params?: { status?: string; task_name?: string; user_id?: string }) => {
+    const search = new URLSearchParams();
+    if (params?.status) search.set("status", params.status);
+    if (params?.task_name) search.set("task_name", params.task_name);
+    if (params?.user_id) search.set("user_id", params.user_id);
+    const qs = search.toString();
+    return apiFetch<AdminTaskOut[]>(`/api/v1/admin/tasks${qs ? `?${qs}` : ""}`);
+  },
+  getAdminTask: (id: string) => apiFetch<AdminTaskOut>(`/api/v1/admin/tasks/${id}`),
+  replayAdminTask: (id: string) =>
+    apiFetch<AdminTaskOut>(`/api/v1/admin/tasks/${id}/replay`, { method: "POST" }),
 };

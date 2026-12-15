@@ -58,6 +58,21 @@ export function AdminPage() {
       setMessage(err instanceof Error ? err.message : "Failed to clear override."),
   });
 
+  const tasksQuery = useQuery({
+    queryKey: ["admin-tasks"],
+    queryFn: () => api.listAdminTasks(),
+    enabled: isAdmin,
+  });
+
+  const replayTaskMutation = useMutation({
+    mutationFn: (taskId: string) => api.replayAdminTask(taskId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["admin-tasks"] });
+      setMessage(null);
+    },
+    onError: (err) => setMessage(err instanceof Error ? err.message : "Replay failed."),
+  });
+
   const usage = usageQuery.data;
 
   return (
@@ -211,6 +226,46 @@ export function AdminPage() {
               </div>
             </>
           ) : null}
+
+          <h2>Task monitor</h2>
+          {tasksQuery.isLoading ? <p className="muted">Loading tasks…</p> : null}
+          {tasksQuery.isError ? <p className="error">Could not load tasks.</p> : null}
+          {tasksQuery.data?.length ? (
+            <div className="list">
+              {tasksQuery.data.map((task) => {
+                const replayable = task.status === "failed" || task.status === "dead";
+                return (
+                  <article key={task.id} className="card">
+                    <div className="row between">
+                      <div>
+                        <h3>
+                          {task.task_name} <span className="muted">· {task.status}</span>
+                        </h3>
+                        <p className="muted">
+                          attempts {task.attempts}
+                          {task.error ? ` · ${task.error}` : ""}
+                        </p>
+                      </div>
+                      {replayable ? (
+                        <button
+                          type="button"
+                          className="button secondary small"
+                          disabled={replayTaskMutation.isPending}
+                          onClick={() => replayTaskMutation.mutate(task.id)}
+                        >
+                          Replay
+                        </button>
+                      ) : (
+                        <span className="badge">{task.status}</span>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="muted">No task runs.</p>
+          )}
 
           <h2>Portal adapters</h2>
           {adaptersQuery.isLoading ? <p className="muted">Loading adapters…</p> : null}
