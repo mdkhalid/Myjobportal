@@ -57,6 +57,13 @@ pnpm test
 pnpm build
 ```
 
+> **Testing notes.** Backend: `pytest -q` from `apps/api` needs Postgres up
+> (`docker compose -f infra/docker-compose.yml up -d postgres`); tests use the
+> `myjobportal_test` database on port 15432. Web: component tests run via
+> `pnpm test` (vitest + jsdom); if the shell has a global `NODE_ENV=production`
+> (as on this Windows host), the React test act shim fails — use
+> `$env:NODE_ENV='test'; pnpm test` in PowerShell or `NODE_ENV=test pnpm test`.
+
 ### Phase 0 scope — completed
 
 - Monorepo modules for the agent/batch/memory domains
@@ -200,7 +207,14 @@ pnpm build
   `app.user_id` context (re-applied after commits; set on auth and in
   worker paths). Policies are enabled-not-forced until deployment connects
   as the app role — enforcement is proven via `SET ROLE` in tests.
+- [x] Usage quotas + cost/admin dashboards (F-ADM-03, F-GEN-08, F-BATCH-05,
+  migration `phase2_011`): `GET /usage/me` quota status + 14-day series, admin
+  `GET /admin/llm/usage` totals/by-model/top-users/budget, per-user quota
+  overrides (`POST/DELETE /admin/users/{id}/quota`), and `402 QUOTA_EXCEEDED`
+  enforcement for new generations/applications and the daily batch cap.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
-  pilot), then the remaining hardening items (cost/quota dashboards).
+  pilot — seeded adapters stay unreviewed), then admin task/DLQ monitor +
+  replay (F-ADM-02); email digests, async export ZIP, and hybrid/LLM recall
+  remain deferred.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
