@@ -225,7 +225,11 @@ async def main() -> int:
         # Existing admin writes are audited.
         await set_adapter_status(db, admin, str(adapter.id), "disabled", ip="127.0.0.1")
         adapter_audits = await list_audit_logs(
-            db, admin, action="adapter.status_changed", entity="portal_adapter"
+            db,
+            admin,
+            action="adapter.status_changed",
+            entity="portal_adapter",
+            entity_id=str(adapter.id),
         )
         _check(
             len(adapter_audits) == 1
