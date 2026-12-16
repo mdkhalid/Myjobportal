@@ -9,6 +9,9 @@ from app.modules.admin.schemas import (
     AdminBatchDetailOut,
     AdminBatchOut,
     AdminConsentOut,
+    AdminFeedbackSummaryOut,
+    AdminSourceOut,
+    AdminSourcePatch,
     AuditLogOut,
     BreakGlassCreateRequest,
     BreakGlassGrantOut,
@@ -19,12 +22,16 @@ from app.modules.admin.service import (
     get_admin_agent_run,
     get_admin_batch,
     get_break_glass_memory,
+    get_feedback_summary,
     list_admin_agent_runs,
     list_admin_batches,
     list_admin_consents,
     list_audit_logs,
     list_break_glass,
+    list_sources,
+    patch_source,
     revoke_break_glass,
+    trigger_source_sync,
 )
 from app.modules.users.router import get_current_user_obj
 
@@ -118,6 +125,51 @@ async def get_admin_batch_endpoint(
     current_user: User = Depends(get_current_user_obj),
 ) -> AdminBatchDetailOut:
     return await get_admin_batch(db, current_user, batch_id)
+
+@router.get("/sources", response_model=list[AdminSourceOut])
+async def list_sources_endpoint(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> list[AdminSourceOut]:
+    return await list_sources(db, current_user)
+
+
+@router.patch("/sources/{source_id}", response_model=AdminSourceOut)
+async def patch_source_endpoint(
+    source_id: str,
+    payload: AdminSourcePatch,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> AdminSourceOut:
+    return await patch_source(
+        db,
+        current_user,
+        source_id,
+        enabled=payload.enabled,
+        config=payload.config,
+        ip=_client_ip(request),
+    )
+
+
+@router.post("/sources/{source_id}/sync")
+async def sync_source_endpoint(
+    source_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> dict[str, object]:
+    return await trigger_source_sync(db, current_user, source_id, ip=_client_ip(request))
+
+
+@router.get("/feedback/summary", response_model=AdminFeedbackSummaryOut)
+async def feedback_summary_endpoint(
+    limit: int = Query(default=10, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> AdminFeedbackSummaryOut:
+    return await get_feedback_summary(db, current_user, limit=limit)
+
 
 
 @router.post("/break-glass", status_code=201, response_model=BreakGlassGrantOut)

@@ -38,6 +38,27 @@ export function AdminPage() {
     enabled: isAdmin,
   });
 
+  const patchSourceMutation = useMutation({
+    mutationFn: (args: { id: string; enabled: boolean }) =>
+      api.patchAdminSource(args.id, { enabled: args.enabled }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["admin-sources"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
+      setMessage(null);
+    },
+    onError: (err) => setMessage(err instanceof Error ? err.message : "Failed to update source."),
+  });
+
+  const syncSourceMutation = useMutation({
+    mutationFn: (id: string) => api.syncAdminSource(id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["admin-sources"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
+      setMessage("Source sync completed.");
+    },
+    onError: (err) => setMessage(err instanceof Error ? err.message : "Source sync failed."),
+  });
+
   const patchMutation = useMutation({
     mutationFn: (args: { id: string; status: string }) =>
       api.patchAdapterAdmin(args.id, args.status),
@@ -126,6 +147,17 @@ export function AdminPage() {
   const batchesQuery = useQuery({
     queryKey: ["admin-batches"],
     queryFn: () => api.listAdminBatches(),
+    enabled: isAdmin,
+  });
+
+  const sourcesQuery = useQuery({
+    queryKey: ["admin-sources"],
+    queryFn: () => api.listAdminSources(),
+    enabled: isAdmin,
+  });
+  const feedbackQuery = useQuery({
+    queryKey: ["admin-feedback"],
+    queryFn: () => api.getAdminFeedbackSummary(),
     enabled: isAdmin,
   });
   const batchQuery = useQuery({
@@ -554,6 +586,88 @@ export function AdminPage() {
               {batchQuery.data.items.length === 0 ? (
                 <p className="muted">No items in this batch.</p>
               ) : null}
+            </div>
+          ) : null}
+
+          <h2>Job sources</h2>
+          <p className="muted">
+            Source health and admin controls (F-JOB-07/F-ADM-01). Enable/disable ingestion sources and
+            trigger a manual sync.
+          </p>
+          {sourcesQuery.isLoading ? <p className="muted">Loading sources?</p> : null}
+          {sourcesQuery.isError ? <p className="error">Could not load sources.</p> : null}
+          <div className="list">
+            {sourcesQuery.data?.map((source) => (
+              <article key={source.id} className="card">
+                <div className="row between">
+                  <div>
+                    <h3>
+                      {source.name} <span className="muted">? {source.type}</span>
+                    </h3>
+                    <p className="muted">
+                      {source.enabled ? "enabled" : "disabled"} ? {source.active_job_count} active / {source.job_count} jobs
+                      {source.last_synced_at ? ` ? synced ${new Date(source.last_synced_at).toLocaleString()}` : " ? never synced"}
+                      {source.last_error ? ` ? error: ${source.last_error}` : ""}
+                    </p>
+                  </div>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      disabled={patchSourceMutation.isPending}
+                      onClick={() => patchSourceMutation.mutate({ id: source.id, enabled: !source.enabled })}
+                    >
+                      {source.enabled ? "Disable" : "Enable"}
+                    </button>
+                    <button
+                      type="button"
+                      className="button small"
+                      disabled={syncSourceMutation.isPending || !source.enabled}
+                      onClick={() => syncSourceMutation.mutate(source.id)}
+                    >
+                      Sync now
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+          {sourcesQuery.data && sourcesQuery.data.length === 0 ? (
+            <p className="muted">No sources registered yet.</p>
+          ) : null}
+
+          <h2>Match feedback</h2>
+          <p className="muted">Aggregated save/dismiss/apply feedback signals (F-MATCH-05).</p>
+          {feedbackQuery.isLoading ? <p className="muted">Loading feedback?</p> : null}
+          {feedbackQuery.isError ? <p className="error">Could not load feedback summary.</p> : null}
+          {feedbackQuery.data ? (
+            <div className="card">
+              <div className="row" style={{ gap: "1rem", flexWrap: "wrap" }}>
+                {feedbackQuery.data.totals.map((t) => (
+                  <span key={t.action} className="chip">{t.action}: {t.count}</span>
+                ))}
+                {feedbackQuery.data.totals.length === 0 ? <span className="muted">No feedback yet.</span> : null}
+              </div>
+              <div className="row" style={{ gap: "2rem", marginTop: "0.75rem", alignItems: "flex-start", flexWrap: "wrap" }}>
+                <div>
+                  <strong>Top saved companies</strong>
+                  <ul>
+                    {feedbackQuery.data.top_saved_companies.map((c) => (
+                      <li key={c.company}>{c.company} ({c.count})</li>
+                    ))}
+                    {feedbackQuery.data.top_saved_companies.length === 0 ? <li className="muted">?</li> : null}
+                  </ul>
+                </div>
+                <div>
+                  <strong>Top dismissed companies</strong>
+                  <ul>
+                    {feedbackQuery.data.top_dismissed_companies.map((c) => (
+                      <li key={c.company}>{c.company} ({c.count})</li>
+                    ))}
+                    {feedbackQuery.data.top_dismissed_companies.length === 0 ? <li className="muted">?</li> : null}
+                  </ul>
+                </div>
+              </div>
             </div>
           ) : null}
 

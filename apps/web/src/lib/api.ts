@@ -303,6 +303,25 @@ export interface NotificationPreferencesOut {
   email_unsubscribed: boolean;
 }
 
+export interface AdminSourceOut {
+  id: string;
+  name: string;
+  type: string;
+  enabled: boolean;
+  last_synced_at: string | null;
+  last_error: string | null;
+  job_count: number;
+  active_job_count: number;
+  created_at: string | null;
+}
+
+export interface FeedbackSummaryOut {
+  totals: Array<{ action: string; count: number }>;
+  top_saved_companies: Array<{ company: string; count: number }>;
+  top_dismissed_companies: Array<{ company: string; count: number }>;
+  recent_signals: Array<Record<string, unknown>>;
+}
+
 export interface MemoryExportStatusOut {
   task_id: string;
   status: string;
@@ -950,6 +969,16 @@ export const api = {
     }),
   clearUserQuota: (userId: string) =>
     apiFetch<void>(`/api/v1/admin/users/${userId}/quota`, { method: "DELETE" }),
+  listAdminSources: () => apiFetch<AdminSourceOut[]>("/api/v1/admin/sources"),
+  patchAdminSource: (id: string, payload: { enabled?: boolean }) =>
+    apiFetch<AdminSourceOut>(`/api/v1/admin/sources/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  syncAdminSource: (id: string) =>
+    apiFetch<Record<string, unknown>>(`/api/v1/admin/sources/${id}/sync`, { method: "POST" }),
+  getAdminFeedbackSummary: () =>
+    apiFetch<FeedbackSummaryOut>("/api/v1/admin/feedback/summary"),
   listAdminTasks: (params?: { status?: string; task_name?: string; user_id?: string }) => {
     const search = new URLSearchParams();
     if (params?.status) search.set("status", params.status);

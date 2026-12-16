@@ -15,9 +15,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -31,6 +32,10 @@ from app.db.models import (
     BreakGlassGrant,
     Consent,
     ConsentScope,
+    Job,
+    JobSource,
+    JobStatus,
+    PreferenceSignal,
     User,
 )
 from app.modules.admin.audit import record_audit
@@ -42,6 +47,10 @@ from app.modules.admin.schemas import (
     AdminBatchItemOut,
     AdminBatchOut,
     AdminConsentOut,
+    AdminFeedbackAggregateOut,
+    AdminFeedbackSummaryOut,
+    AdminFeedbackTopCompanyOut,
+    AdminSourceOut,
     AuditLogOut,
     BreakGlassGrantOut,
     BreakGlassMemoryOut,
@@ -525,4 +534,209 @@ async def get_break_glass_memory(
         answers=list(data.get("answers") or []),
         preferences=dict(data.get("preferences") or {}),
         events=list(data.get("events") or []),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Source health & admin controls (F-JOB-07 / F-ADM-01)
+# ---------------------------------------------------------------------------
+
+
+def _source_out(
+    source: JobSource, *, job_count: int = 0, active_job_count: int = 0
+) -> AdminSourceOut:
+    return AdminSourceOut(
+        id=str(source.id),
+        name=source.name,
+        type=source.type,
+        enabled=bool(source.enabled),
+        last_synced_at=_iso(source.last_synced_at),
+        last_error=source.last_error,
+        job_count=job_count,
+        active_job_count=active_job_count,
+        created_at=_iso(source.created_at),
+    )
+
+
+async def list_sources(db: AsyncSession, admin: User) -> list[AdminSourceOut]:
+    require_admin(admin)
+    rows = list((await db.scalars(select(JobSource).order_by(JobSource.created_at.asc()))).all())
+    if not rows:
+        return []
+    counts = dict(
+        (
+            await db.execute(
+                select(Job.source_id, func.count(Job.id)).group_by(Job.source_id)
+            )
+        ).all()
+    )
+    active_counts = dict(
+        (
+            await db.execute(
+                select(Job.source_id, func.count(Job.id))
+                .where(Job.status == JobStatus.active)
+                .group_by(Job.source_id)
+            )
+        ).all()
+    )
+    return [
+        _source_out(
+            s,
+            job_count=int(counts.get(s.id, 0) or 0),
+            active_job_count=int(active_counts.get(s.id, 0) or 0),
+        )
+        for s in rows
+    ]
+
+
+async def patch_source(
+    db: AsyncSession,
+    admin: User,
+    source_id: str,
+    *,
+    enabled: bool | None = None,
+    config: dict[str, Any] | None = None,
+    ip: str | None = None,
+) -> AdminSourceOut:
+    require_admin(admin)
+    source = await db.get(JobSource, source_id)
+    if source is None:
+        raise ApiError(404, "NOT_FOUND", "Source not found.")
+    if enabled is not None:
+        source.enabled = bool(enabled)
+    if config is not None:
+        source.config = dict(config)
+    await db.commit()
+    await db.refresh(source)
+    await record_audit(
+        db,
+        actor_id=str(admin.id),
+        action="source.updated",
+        entity="job_source",
+        entity_id=str(source.id),
+        metadata={"enabled": source.enabled},
+        ip=ip,
+        commit=True,
+    )
+    return _source_out(source)
+
+
+async def trigger_source_sync(
+    db: AsyncSession, admin: User, source_id: str, *, ip: str | None = None
+) -> dict[str, Any]:
+    require_admin(admin)
+    source = await db.get(JobSource, source_id)
+    if source is None:
+        raise ApiError(404, "NOT_FOUND", "Source not found.")
+    if not source.enabled:
+        raise ApiError(409, "SOURCE_DISABLED", "Enable the source before syncing it.")
+    from app.modules.ingestion.service import ingest_source
+
+    try:
+        result = await ingest_source(db, source.name)
+    except Exception as exc:
+        source.last_error = str(exc)[:500]
+        source.last_synced_at = _now()
+        await db.commit()
+        await record_audit(
+            db,
+            actor_id=str(admin.id),
+            action="source.sync_failed",
+            entity="job_source",
+            entity_id=str(source.id),
+            metadata={"error": source.last_error},
+            ip=ip,
+            commit=True,
+        )
+        raise ApiError(502, "SOURCE_SYNC_FAILED", f"Source sync failed: {exc}") from exc
+
+    await record_audit(
+        db,
+        actor_id=str(admin.id),
+        action="source.synced",
+        entity="job_source",
+        entity_id=str(source.id),
+        metadata=dict(result),
+        ip=ip,
+        commit=True,
+    )
+    return {"source": source.name, **result}
+
+
+# ---------------------------------------------------------------------------
+# Match feedback aggregates (F-MATCH-05 admin view)
+# ---------------------------------------------------------------------------
+
+
+async def get_feedback_summary(
+    db: AsyncSession, admin: User, *, limit: int = 10
+) -> AdminFeedbackSummaryOut:
+    require_admin(admin)
+    limit = min(max(limit, 1), 50)
+
+    total_rows = (
+        await db.execute(
+            select(PreferenceSignal.action, func.count(PreferenceSignal.id))
+            .group_by(PreferenceSignal.action)
+            .order_by(func.count(PreferenceSignal.id).desc())
+        )
+    ).all()
+    totals = [
+        AdminFeedbackAggregateOut(action=str(action), count=int(count))
+        for action, count in total_rows
+    ]
+
+    # Aggregate top companies in Python over a bounded recent window.
+    recent = list(
+        (
+            await db.scalars(
+                select(PreferenceSignal).order_by(PreferenceSignal.created_at.desc()).limit(2000)
+            )
+        ).all()
+    )
+    saved_counts: dict[str, int] = {}
+    dismissed_counts: dict[str, int] = {}
+    for sig in recent:
+        features = sig.features if isinstance(sig.features, dict) else {}
+        company = features.get("company")
+        if not isinstance(company, str) or not company:
+            continue
+        key = company.strip()
+        if sig.action == "saved":
+            saved_counts[key] = saved_counts.get(key, 0) + 1
+        elif sig.action == "dismissed":
+            dismissed_counts[key] = dismissed_counts.get(key, 0) + 1
+
+    top_saved = [
+        AdminFeedbackTopCompanyOut(company=k, count=v)
+        for k, v in sorted(saved_counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:limit]
+    ]
+    top_dismissed = [
+        AdminFeedbackTopCompanyOut(company=k, count=v)
+        for k, v in sorted(dismissed_counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:limit]
+    ]
+
+    recent_out: list[dict[str, Any]] = []
+    for sig in recent[:limit]:
+        recent_out.append(
+            {
+                "id": str(sig.id),
+                "user_id": str(sig.user_id),
+                "job_id": str(sig.job_id) if sig.job_id else None,
+                "action": sig.action,
+                "weight": sig.weight,
+                "company": (
+                    (sig.features or {}).get("company")
+                    if isinstance(sig.features, dict)
+                    else None
+                ),
+                "created_at": _iso(sig.created_at),
+            }
+        )
+
+    return AdminFeedbackSummaryOut(
+        totals=totals,
+        top_saved_companies=top_saved,
+        top_dismissed_companies=top_dismissed,
+        recent_signals=recent_out,
     )

@@ -113,3 +113,37 @@ class BreakGlassMemoryOut(BaseModel):
     answers: list[dict[str, Any]] = []
     preferences: dict[str, Any] = {}
     events: list[dict[str, Any]] = []
+
+
+class AdminSourceOut(BaseModel):
+    id: str
+    name: str
+    type: str
+    enabled: bool
+    last_synced_at: str | None = None
+    last_error: str | None = None
+    job_count: int = 0
+    active_job_count: int = 0
+    created_at: str | None = None
+
+
+class AdminSourcePatch(BaseModel):
+    enabled: bool | None = None
+    config: dict[str, Any] | None = None
+
+
+class AdminFeedbackAggregateOut(BaseModel):
+    action: str
+    count: int
+
+
+class AdminFeedbackTopCompanyOut(BaseModel):
+    company: str
+    count: int
+
+
+class AdminFeedbackSummaryOut(BaseModel):
+    totals: list[AdminFeedbackAggregateOut] = []
+    top_saved_companies: list[AdminFeedbackTopCompanyOut] = []
+    top_dismissed_companies: list[AdminFeedbackTopCompanyOut] = []
+    recent_signals: list[dict[str, Any]] = []
