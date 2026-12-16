@@ -289,7 +289,8 @@ async def _evaluate(db: AsyncSession, search: SavedSearch) -> EvaluateOut:
                 "score": score,
             },
         )
-        alert.notification_id = str(notification.id)
+        if notification is not None:
+            alert.notification_id = str(notification.id)
         alerted_ids.append(job_id)
     if alerts:
         await db.commit()

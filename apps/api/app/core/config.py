@@ -57,6 +57,16 @@ class Settings(BaseSettings):
     feature_saved_search_alerts: bool = True
     feature_agent_memory: bool = True
 
+    # Email / notifications (F-NOTIF-03/04). Defaults target local Mailpit.
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "MyJobPortal <noreply@myjobportal.local>"
+    smtp_use_tls: bool = False
+    smtp_use_ssl: bool = False
+    notification_digest_hour_utc: int = 8
+
 
 @lru_cache
 def get_settings() -> Settings:

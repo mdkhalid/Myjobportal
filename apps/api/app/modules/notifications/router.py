@@ -9,11 +9,73 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User
 from app.db.session import get_db
-from app.modules.notifications.schemas import MarkReadRequest, NotificationOut, NotificationPageOut
-from app.modules.notifications.service import list_notifications, mark_read, stream_events
+from app.modules.notifications.schemas import (
+    MarkReadRequest,
+    NotificationOut,
+    NotificationPageOut,
+    NotificationPreferencesOut,
+    NotificationPreferencesUpdate,
+)
+from app.modules.notifications.service import (
+    get_preferences,
+    list_notifications,
+    mark_read,
+    preferences_to_dict,
+    stream_events,
+    update_preferences,
+    verify_unsubscribe_token,
+)
 from app.modules.users.router import get_current_user_obj
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
+
+
+@router.get("/unsubscribe")
+async def unsubscribe_endpoint(
+    token: str = Query(...),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    from datetime import datetime, timezone
+
+    from app.core.errors import ApiError
+    from app.db.models import NotificationPreference
+    from app.db.session import set_user_context
+
+    user_id = verify_unsubscribe_token(token)
+    if user_id is None:
+        raise ApiError(400, "INVALID_TOKEN", "Invalid unsubscribe token.")
+    await set_user_context(db, user_id)
+    pref = await db.get(NotificationPreference, user_id)
+    if pref is None:
+        pref = NotificationPreference(
+            user_id=user_id, email_unsubscribed_at=datetime.now(timezone.utc)
+        )
+        db.add(pref)
+    else:
+        pref.email_unsubscribed_at = datetime.now(timezone.utc)
+    await db.commit()
+    return {"status": "unsubscribed"}
+
+
+@router.get("/preferences", response_model=NotificationPreferencesOut)
+async def get_preferences_endpoint(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> NotificationPreferencesOut:
+    pref = await get_preferences(db, current_user)
+    return NotificationPreferencesOut(**preferences_to_dict(pref))
+
+
+@router.put("/preferences", response_model=NotificationPreferencesOut)
+async def put_preferences_endpoint(
+    payload: NotificationPreferencesUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> NotificationPreferencesOut:
+    pref = await update_preferences(
+        db, current_user, data=payload.model_dump(exclude_unset=True)
+    )
+    return NotificationPreferencesOut(**preferences_to_dict(pref))
 
 
 @router.get("", response_model=NotificationPageOut)

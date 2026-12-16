@@ -8,6 +8,7 @@ from arq.connections import RedisSettings
 from app.core.config import get_settings
 from app.db.session import async_session_factory
 from app.modules.memory.export import run_memory_export_by_id
+from app.modules.notifications.service import send_match_digests
 from app.modules.resumes.service import parse_resume_id
 from app.modules.saved_searches.service import evaluate_all_saved_searches
 
@@ -32,10 +33,27 @@ async def export_memory_task(ctx: dict[str, Any], task_id: str) -> str:
         return str(task.status.value if hasattr(task.status, "value") else task.status)
 
 
+async def send_notification_digests_task(ctx: dict[str, Any]) -> dict[str, int]:
+    _ = ctx
+    async with async_session_factory() as db:
+        return await send_match_digests(db)
+
+
 class WorkerSettings:
-    functions = [parse_resume_task, evaluate_saved_searches_task, export_memory_task]
+    functions = [
+        parse_resume_task,
+        evaluate_saved_searches_task,
+        export_memory_task,
+        send_notification_digests_task,
+    ]
     cron_jobs = [
         cron(evaluate_saved_searches_task, minute={0, 30}, unique=True),
+        cron(
+            send_notification_digests_task,
+            hour={get_settings().notification_digest_hour_utc},
+            minute={0},
+            unique=True,
+        ),
     ]
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
     max_jobs = get_settings().worker_concurrency

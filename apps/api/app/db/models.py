@@ -212,6 +212,9 @@ class User(Base):
     notifications: Mapped[list[Notification]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    notification_preferences: Mapped[NotificationPreference | None] = relationship(
+        back_populates="user", cascade="all, delete-orphan", uselist=False
+    )
     saved_searches: Mapped[list[SavedSearch]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
@@ -639,11 +642,46 @@ class Notification(Base):
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
     payload: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
     user: Mapped[User] = relationship(back_populates="notifications")
+
+
+class NotificationPreference(Base):
+    """Per-user notification delivery preferences (F-NOTIF-04).
+
+    `channels` maps notification type -> {"in_app": bool, "email": bool}.
+    Missing types fall back to code defaults. Security emails are never
+    disabled by these preferences.
+    """
+
+    __tablename__ = "notification_preferences"
+
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    channels: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    digest_frequency: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="off"
+    )  # off | daily | weekly
+    quiet_hours_enabled: Mapped[bool] = mapped_column(nullable=False, default=False)
+    quiet_hours_start: Mapped[int] = mapped_column(nullable=False, default=22)  # local hour 0-23
+    quiet_hours_end: Mapped[int] = mapped_column(nullable=False, default=8)  # local hour 0-23
+    quiet_hours_timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="UTC")
+    email_unsubscribed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="notification_preferences")
 
 
 class SavedSearch(Base):

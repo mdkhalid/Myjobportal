@@ -288,6 +288,21 @@ export interface PreferencesOut {
   updated_at: string | null;
 }
 
+export interface NotificationChannelPref {
+  in_app: boolean;
+  email: boolean;
+}
+
+export interface NotificationPreferencesOut {
+  channels: Record<string, NotificationChannelPref>;
+  digest_frequency: "off" | "daily" | "weekly";
+  quiet_hours_enabled: boolean;
+  quiet_hours_start: number;
+  quiet_hours_end: number;
+  quiet_hours_timezone: string;
+  email_unsubscribed: boolean;
+}
+
 export interface MemoryExportStatusOut {
   task_id: string;
   status: string;
@@ -880,6 +895,15 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),
+  // Notifications
+  getNotificationPreferences: () =>
+    apiFetch<NotificationPreferencesOut>("/api/v1/notifications/preferences"),
+  updateNotificationPreferences: (payload: Partial<NotificationPreferencesOut>) =>
+    apiFetch<NotificationPreferencesOut>("/api/v1/notifications/preferences", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
   // Memory: facts, answers, preferences
   listFacts: (kind?: string) =>
     apiFetch<{ items: FactOut[] }>(`/api/v1/memory/facts${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`),
