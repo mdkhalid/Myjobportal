@@ -58,6 +58,73 @@ const mocks = vi.hoisted(() => ({
   clearUserQuota: vi.fn(async () => undefined),
   listAdminTasks: vi.fn(async (): Promise<any[]> => []),
   replayAdminTask: vi.fn(async () => ({})),
+  listAdminConsents: vi.fn(async (): Promise<any[]> => []),
+  listAuditLogs: vi.fn(async (): Promise<any[]> => []),
+  listAdminAgentRuns: vi.fn(async (): Promise<any[]> => []),
+  getAdminAgentRun: vi.fn(async () => ({
+    id: "run-1",
+    user_id: "u1",
+    user_email: "a@example.com",
+    kind: "match",
+    status: "succeeded",
+    model: "deterministic-v1",
+    steps: 1,
+    tokens_in: 10,
+    tokens_out: 5,
+    cost_usd: 0,
+    error: null,
+    created_at: null,
+    finished_at: null,
+    step_records: [
+      {
+        idx: 0,
+        tool: "search_jobs",
+        input_hash: "abc123def456",
+        output_hash: "fed654cba321",
+        evidence_ok: true,
+        latency_ms: 7,
+      },
+    ],
+  })),
+  listAdminBatches: vi.fn(async (): Promise<any[]> => []),
+  getAdminBatch: vi.fn(async () => ({
+    id: "batch-1",
+    user_id: "u1",
+    user_email: "a@example.com",
+    status: "completed",
+    total: 1,
+    queued: 0,
+    running: 0,
+    succeeded: 1,
+    failed: 0,
+    skipped: 0,
+    awaiting_user: 0,
+    estimated_cost_usd: 0,
+    created_at: null,
+    started_at: null,
+    finished_at: null,
+    items: [],
+  })),
+  listBreakGlass: vi.fn(async (): Promise<any[]> => []),
+  createBreakGlass: vi.fn(async () => ({
+    id: "grant-1",
+    admin_id: "admin-1",
+    user_id: "u1",
+    user_email: "a@example.com",
+    reason: "support ticket 1234 investigation",
+    created_at: null,
+    expires_at: "2026-12-16T13:00:00Z",
+    revoked_at: null,
+    active: true,
+  })),
+  revokeBreakGlass: vi.fn(async () => ({})),
+  getBreakGlassMemory: vi.fn(async () => ({
+    exported_at: "2026-12-16T12:00:00Z",
+    facts: [{ fact_key: "contact.email", value: "ada@example.com" }],
+    answers: [],
+    preferences: {},
+    events: [],
+  })),
 }));
 
 vi.mock("../../app/AuthProvider", () => ({
@@ -80,6 +147,16 @@ vi.mock("../../lib/api", () => ({
     clearUserQuota: mocks.clearUserQuota,
     listAdminTasks: mocks.listAdminTasks,
     replayAdminTask: mocks.replayAdminTask,
+    listAdminConsents: mocks.listAdminConsents,
+    listAuditLogs: mocks.listAuditLogs,
+    listAdminAgentRuns: mocks.listAdminAgentRuns,
+    getAdminAgentRun: mocks.getAdminAgentRun,
+    listAdminBatches: mocks.listAdminBatches,
+    getAdminBatch: mocks.getAdminBatch,
+    listBreakGlass: mocks.listBreakGlass,
+    createBreakGlass: mocks.createBreakGlass,
+    revokeBreakGlass: mocks.revokeBreakGlass,
+    getBreakGlassMemory: mocks.getBreakGlassMemory,
   },
 }));
 
@@ -103,6 +180,19 @@ beforeEach(() => {
   mocks.clearUserQuota.mockClear();
   mocks.listAdminTasks.mockClear();
   mocks.replayAdminTask.mockClear();
+  mocks.listAdminConsents.mockClear();
+  mocks.listAuditLogs.mockClear();
+  mocks.listAdminAgentRuns.mockReset();
+  mocks.listAdminAgentRuns.mockResolvedValue([]);
+  mocks.listAdminBatches.mockReset();
+  mocks.listAdminBatches.mockResolvedValue([]);
+  mocks.listBreakGlass.mockReset();
+  mocks.listBreakGlass.mockResolvedValue([]);
+  mocks.createBreakGlass.mockClear();
+  mocks.revokeBreakGlass.mockClear();
+  mocks.getBreakGlassMemory.mockClear();
+  mocks.getAdminAgentRun.mockClear();
+  mocks.getAdminBatch.mockClear();
 });
 
 describe("AdminPage", () => {
@@ -139,7 +229,7 @@ describe("AdminPage", () => {
   it("sets a per-user generation quota override", async () => {
     renderPage();
 
-    const userIdInput = await screen.findByLabelText(/user id/i);
+    const userIdInput = await screen.findByLabelText(/^user id$/i);
     const limitInput = await screen.findByLabelText(/monthly generation limit/i);
     fireEvent.change(userIdInput, { target: { value: "user-123" } });
     fireEvent.change(limitInput, { target: { value: "50" } });
@@ -191,5 +281,91 @@ describe("AdminPage", () => {
     fireEvent.click(replayButtons[0]);
 
     await waitFor(() => expect(mocks.replayAdminTask).toHaveBeenCalledWith("task-1"));
+  });
+
+  it("filters and renders the consent audit history", async () => {
+    mocks.listAdminConsents.mockResolvedValue([
+      {
+        id: "consent-1",
+        user_id: "u1",
+        user_email: "a@example.com",
+        scope: "memory_learning",
+        adapter_id: null,
+        granted: false,
+        version: "preference-learning-v1",
+        created_at: "2026-12-14T00:00:00Z",
+      },
+    ]);
+    renderPage();
+
+    expect(await screen.findByText(/memory_learning: denied/i)).toBeInTheDocument();
+
+    fireEvent.change(await screen.findByLabelText(/consent user id/i), {
+      target: { value: "u1" },
+    });
+    fireEvent.change(screen.getByLabelText(/consent scope/i), {
+      target: { value: "memory_learning" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /filter consents/i }));
+
+    await waitFor(() =>
+      expect(mocks.listAdminConsents).toHaveBeenCalledWith({
+        user_id: "u1",
+        scope: "memory_learning",
+      }),
+    );
+  });
+
+  it("inspects agent run steps without payloads", async () => {
+    mocks.listAdminAgentRuns.mockResolvedValue([
+      {
+        id: "run-1",
+        user_id: "u1",
+        user_email: "a@example.com",
+        kind: "match",
+        status: "succeeded",
+        model: "deterministic-v1",
+        steps: 1,
+        tokens_in: 10,
+        tokens_out: 5,
+        cost_usd: 0,
+        error: null,
+        created_at: null,
+        finished_at: null,
+      },
+    ]);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: /inspect run/i }));
+
+    await waitFor(() => expect(mocks.getAdminAgentRun).toHaveBeenCalledWith("run-1"));
+    expect(await screen.findByText(/search_jobs/)).toBeInTheDocument();
+    expect(screen.getByText(/hashes only/i)).toBeInTheDocument();
+  });
+
+  it("creates a break-glass grant and inspects memory under it", async () => {
+    renderPage();
+
+    fireEvent.change(await screen.findByLabelText(/break-glass user id/i), {
+      target: { value: "u1" },
+    });
+    fireEvent.change(screen.getByLabelText(/break-glass reason/i), {
+      target: { value: "support ticket 1234 investigation" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /create break-glass grant/i }));
+
+    await waitFor(() =>
+      expect(mocks.createBreakGlass).toHaveBeenCalledWith({
+        user_id: "u1",
+        reason: "support ticket 1234 investigation",
+        ttl_minutes: 60,
+      }),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /inspect memory/i }));
+    await waitFor(() =>
+      expect(mocks.getBreakGlassMemory).toHaveBeenCalledWith("u1", "grant-1"),
+    );
+    expect(await screen.findByText(/ada@example\.com/)).toBeInTheDocument();
   });
 });

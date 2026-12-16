@@ -6,6 +6,18 @@ import { api } from "../../lib/api";
 
 const ADAPTER_STATUSES = ["active", "degraded", "disabled"] as const;
 
+const CONSENT_SCOPES = ["", "portal_account", "auto_apply", "memory_learning", "data_processing"] as const;
+
+function shortId(value: string | null | undefined): string {
+  if (!value) return "—";
+  return value.length > 18 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value;
+}
+
+function displayValue(value: unknown): string {
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  return text.length > 160 ? `${text.slice(0, 160)}…` : text;
+}
+
 export function AdminPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -32,6 +44,7 @@ export function AdminPage() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["admin-portals"] });
       await queryClient.invalidateQueries({ queryKey: ["portals"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
     },
     onError: (err) => setMessage(err instanceof Error ? err.message : "Adapter update failed."),
   });
@@ -41,6 +54,7 @@ export function AdminPage() {
       api.setUserQuota(args.id, { monthly_generation_limit: args.limit }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["admin-usage"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
       setUserId("");
       setGenLimit("");
       setMessage(null);
@@ -53,6 +67,7 @@ export function AdminPage() {
     mutationFn: (id: string) => api.clearUserQuota(id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["admin-usage"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
     },
     onError: (err) =>
       setMessage(err instanceof Error ? err.message : "Failed to clear override."),
@@ -68,10 +83,109 @@ export function AdminPage() {
     mutationFn: (taskId: string) => api.replayAdminTask(taskId),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["admin-tasks"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
       setMessage(null);
     },
     onError: (err) => setMessage(err instanceof Error ? err.message : "Replay failed."),
   });
+
+  // Consent & agent audit console (F-ADM-07)
+  const [consentUserId, setConsentUserId] = useState("");
+  const [consentScope, setConsentScope] = useState("");
+  const [consentFilter, setConsentFilter] = useState<{ user_id?: string; scope?: string }>({});
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
+  const [bgUserId, setBgUserId] = useState("");
+  const [bgReason, setBgReason] = useState("");
+  const [bgTtl, setBgTtl] = useState("60");
+  const [activeGrantId, setActiveGrantId] = useState<string | null>(null);
+  const [bgMemory, setBgMemory] = useState<Awaited<ReturnType<typeof api.getBreakGlassMemory>> | null>(
+    null,
+  );
+
+  const consentsQuery = useQuery({
+    queryKey: ["admin-consents", consentFilter],
+    queryFn: () => api.listAdminConsents(consentFilter),
+    enabled: isAdmin,
+  });
+  const auditQuery = useQuery({
+    queryKey: ["admin-audit"],
+    queryFn: () => api.listAuditLogs(),
+    enabled: isAdmin,
+  });
+  const agentRunsQuery = useQuery({
+    queryKey: ["admin-agent-runs"],
+    queryFn: () => api.listAdminAgentRuns(),
+    enabled: isAdmin,
+  });
+  const agentRunQuery = useQuery({
+    queryKey: ["admin-agent-run", selectedRunId],
+    queryFn: () => api.getAdminAgentRun(selectedRunId ?? ""),
+    enabled: isAdmin && Boolean(selectedRunId),
+  });
+  const batchesQuery = useQuery({
+    queryKey: ["admin-batches"],
+    queryFn: () => api.listAdminBatches(),
+    enabled: isAdmin,
+  });
+  const batchQuery = useQuery({
+    queryKey: ["admin-batch", selectedBatchId],
+    queryFn: () => api.getAdminBatch(selectedBatchId ?? ""),
+    enabled: isAdmin && Boolean(selectedBatchId),
+  });
+  const grantsQuery = useQuery({
+    queryKey: ["admin-break-glass"],
+    queryFn: () => api.listBreakGlass(),
+    enabled: isAdmin,
+  });
+
+  const invalidateAuditSurfaces = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
+    await queryClient.invalidateQueries({ queryKey: ["admin-consents"] });
+  };
+
+  const createGrantMutation = useMutation({
+    mutationFn: () =>
+      api.createBreakGlass({
+        user_id: bgUserId.trim(),
+        reason: bgReason.trim(),
+        ttl_minutes: Number(bgTtl),
+      }),
+    onSuccess: async (grant) => {
+      setActiveGrantId(grant.id);
+      setBgMemory(null);
+      await queryClient.invalidateQueries({ queryKey: ["admin-break-glass"] });
+      await invalidateAuditSurfaces();
+      setMessage(null);
+    },
+    onError: (err) =>
+      setMessage(err instanceof Error ? err.message : "Could not create break-glass grant."),
+  });
+
+  const revokeGrantMutation = useMutation({
+    mutationFn: (grantId: string) => api.revokeBreakGlass(grantId),
+    onSuccess: async (_revoked, grantId) => {
+      if (activeGrantId === grantId) {
+        setActiveGrantId(null);
+        setBgMemory(null);
+      }
+      await queryClient.invalidateQueries({ queryKey: ["admin-break-glass"] });
+      await invalidateAuditSurfaces();
+      setMessage(null);
+    },
+    onError: (err) => setMessage(err instanceof Error ? err.message : "Could not revoke grant."),
+  });
+
+  const inspectMemory = async (grantId: string) => {
+    try {
+      const memory = await api.getBreakGlassMemory(bgUserId.trim(), grantId);
+      setBgMemory(memory);
+      await invalidateAuditSurfaces();
+      setMessage(null);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Break-glass memory read failed.");
+    }
+  };
 
   const usage = usageQuery.data;
 
@@ -266,6 +380,316 @@ export function AdminPage() {
           ) : (
             <p className="muted">No task runs.</p>
           )}
+
+          <h2>Consent audit</h2>
+          <div className="card">
+            <p className="muted">
+              Full consent history by user, scope, or portal — version and timestamp included.
+              Consent records are operational metadata; reading memory content still needs
+              break-glass below.
+            </p>
+            <div className="row">
+              <label>
+                Consent user ID
+                <input
+                  aria-label="Consent user ID"
+                  value={consentUserId}
+                  onChange={(e) => setConsentUserId(e.target.value)}
+                  placeholder="user uuid (optional)"
+                />
+              </label>
+              <label>
+                Scope{" "}
+                <select
+                  aria-label="Consent scope"
+                  value={consentScope}
+                  onChange={(e) => setConsentScope(e.target.value)}
+                >
+                  {CONSENT_SCOPES.map((scope) => (
+                    <option key={scope || "all"} value={scope}>
+                      {scope || "All"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="button secondary small"
+                onClick={() =>
+                  setConsentFilter({
+                    ...(consentUserId.trim() ? { user_id: consentUserId.trim() } : {}),
+                    ...(consentScope ? { scope: consentScope } : {}),
+                  })
+                }
+              >
+                Filter consents
+              </button>
+            </div>
+            {consentsQuery.isLoading ? <p className="muted">Loading consents…</p> : null}
+            {consentsQuery.isError ? <p className="error">Could not load consent records.</p> : null}
+            <ul>
+              {consentsQuery.data?.map((consent) => (
+                <li key={consent.id}>
+                  <span className={consent.granted ? "chip" : "chip warn"}>
+                    {consent.scope}: {consent.granted ? "granted" : "denied"}
+                  </span>{" "}
+                  {consent.user_email ?? shortId(consent.user_id)} · v{consent.version}
+                  {consent.adapter_id ? ` · portal ${shortId(consent.adapter_id)}` : ""}
+                  {consent.created_at
+                    ? ` · ${new Date(consent.created_at).toLocaleDateString()}`
+                    : ""}
+                </li>
+              ))}
+            </ul>
+            {consentsQuery.data && consentsQuery.data.length === 0 ? (
+              <p className="muted">No consent records match.</p>
+            ) : null}
+          </div>
+
+          <h2>Agent runs</h2>
+          {agentRunsQuery.isLoading ? <p className="muted">Loading agent runs…</p> : null}
+          {agentRunsQuery.isError ? <p className="error">Could not load agent runs.</p> : null}
+          <div className="list">
+            {agentRunsQuery.data?.map((run) => (
+              <article key={run.id} className="card">
+                <div className="row between">
+                  <div>
+                    <h3>
+                      {run.kind} run <span className="muted">· {run.status}</span>
+                    </h3>
+                    <p className="muted">
+                      {run.user_email ?? shortId(run.user_id)} · {run.model ?? "—"} ·{" "}
+                      {run.steps} steps
+                      {run.tokens_in != null || run.tokens_out != null
+                        ? ` · ${(run.tokens_in ?? 0) + (run.tokens_out ?? 0)} tokens`
+                        : ""}
+                      {run.cost_usd != null ? ` · $${run.cost_usd.toFixed(2)}` : ""}
+                      {run.error ? ` · ${run.error}` : ""}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    onClick={() => setSelectedRunId(run.id)}
+                  >
+                    Inspect run
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+          {agentRunsQuery.data && agentRunsQuery.data.length === 0 ? (
+            <p className="muted">No agent runs yet.</p>
+          ) : null}
+          {selectedRunId && agentRunQuery.isLoading ? (
+            <p className="muted">Loading run steps…</p>
+          ) : null}
+          {agentRunQuery.data ? (
+            <div className="card">
+              <h3>Run steps (hashes only — no payloads or secrets)</h3>
+              <ul>
+                {agentRunQuery.data.step_records.map((step) => (
+                  <li key={step.idx}>
+                    <span className="chip">
+                      {step.idx} · {step.tool}
+                    </span>{" "}
+                    evidence {step.evidence_ok == null ? "n/a" : step.evidence_ok ? "ok" : "failed"}
+                    {step.latency_ms != null ? ` · ${step.latency_ms}ms` : ""} · in{" "}
+                    {shortId(step.input_hash)} · out {shortId(step.output_hash)}
+                  </li>
+                ))}
+              </ul>
+              {agentRunQuery.data.step_records.length === 0 ? (
+                <p className="muted">No steps recorded for this run.</p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <h2>Batch monitor</h2>
+          {batchesQuery.isLoading ? <p className="muted">Loading batches…</p> : null}
+          {batchesQuery.isError ? <p className="error">Could not load batches.</p> : null}
+          <div className="list">
+            {batchesQuery.data?.map((batch) => (
+              <article key={batch.id} className="card">
+                <div className="row between">
+                  <div>
+                    <h3>
+                      Batch <span className="muted">· {batch.status}</span>
+                    </h3>
+                    <p className="muted">
+                      {batch.user_email ?? shortId(batch.user_id)} · {batch.succeeded}/
+                      {batch.total} succeeded · {batch.failed} failed · {batch.awaiting_user}{" "}
+                      awaiting user · {batch.skipped} skipped
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    onClick={() => setSelectedBatchId(batch.id)}
+                  >
+                    View batch
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+          {batchesQuery.data && batchesQuery.data.length === 0 ? (
+            <p className="muted">No batches yet.</p>
+          ) : null}
+          {batchQuery.data ? (
+            <div className="card">
+              <h3>Batch items</h3>
+              <ul>
+                {batchQuery.data.items.map((item) => (
+                  <li key={item.id}>
+                    <span className="chip">
+                      {item.position} · {item.stage}
+                    </span>{" "}
+                    job {shortId(item.job_id)}
+                    {item.message ? ` · ${item.message}` : ""}
+                    {item.error ? ` · ${item.error}` : ""}
+                  </li>
+                ))}
+              </ul>
+              {batchQuery.data.items.length === 0 ? (
+                <p className="muted">No items in this batch.</p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <h2>Audit log</h2>
+          <div className="card">
+            <p className="muted">
+              Append-only record of admin actions (adapter changes, quota overrides, task
+              replays, break-glass grants and accesses).
+            </p>
+            {auditQuery.isLoading ? <p className="muted">Loading audit log…</p> : null}
+            {auditQuery.isError ? <p className="error">Could not load audit log.</p> : null}
+            <ul>
+              {auditQuery.data?.map((row) => (
+                <li key={row.id}>
+                  <span className="chip">{row.action}</span> {row.entity}
+                  {row.entity_id ? ` ${shortId(row.entity_id)}` : ""} · actor{" "}
+                  {shortId(row.actor_id)}
+                  {row.created_at ? ` · ${new Date(row.created_at).toLocaleString()}` : ""}{" "}
+                  <span className="muted">{displayValue(row.metadata)}</span>
+                </li>
+              ))}
+            </ul>
+            {auditQuery.data && auditQuery.data.length === 0 ? (
+              <p className="muted">No audit entries yet.</p>
+            ) : null}
+          </div>
+
+          <h2>Break-glass access</h2>
+          <div className="card">
+            <p className="muted">
+              Reading a user&apos;s memory content requires an explicit, reason-bound,
+              time-limited grant. Creation, every memory read, and revocation are
+              audit-logged. Grants only authorize the admin who created them, for that one
+              user.
+            </p>
+            <div className="form-grid">
+              <label>
+                Break-glass user ID
+                <input
+                  aria-label="Break-glass user ID"
+                  value={bgUserId}
+                  onChange={(e) => setBgUserId(e.target.value)}
+                  placeholder="user uuid"
+                />
+              </label>
+              <label>
+                Reason (min. 10 characters)
+                <input
+                  aria-label="Break-glass reason"
+                  value={bgReason}
+                  onChange={(e) => setBgReason(e.target.value)}
+                  placeholder="support ticket 1234 investigation"
+                />
+              </label>
+              <label>
+                TTL{" "}
+                <select
+                  aria-label="Break-glass TTL"
+                  value={bgTtl}
+                  onChange={(e) => setBgTtl(e.target.value)}
+                >
+                  <option value="60">1 hour</option>
+                  <option value="240">4 hours</option>
+                  <option value="1440">24 hours</option>
+                </select>
+              </label>
+            </div>
+            <div className="actions left">
+              <button
+                type="button"
+                className="button"
+                disabled={
+                  createGrantMutation.isPending ||
+                  !bgUserId.trim() ||
+                  bgReason.trim().length < 10
+                }
+                onClick={() => createGrantMutation.mutate()}
+              >
+                Create break-glass grant
+              </button>
+              {activeGrantId ? (
+                <>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    onClick={() => void inspectMemory(activeGrantId)}
+                  >
+                    Inspect memory (break-glass)
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    disabled={revokeGrantMutation.isPending}
+                    onClick={() => revokeGrantMutation.mutate(activeGrantId)}
+                  >
+                    Revoke grant
+                  </button>
+                </>
+              ) : null}
+            </div>
+            {grantsQuery.data && grantsQuery.data.length ? (
+              <ul>
+                {grantsQuery.data.map((grant) => (
+                  <li key={grant.id}>
+                    <span className="chip warn">break-glass</span> {grant.user_email ?? shortId(grant.user_id)} ·{" "}
+                    {grant.reason} · expires{" "}
+                    {grant.expires_at ? new Date(grant.expires_at).toLocaleString() : "—"}{" "}
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      disabled={revokeGrantMutation.isPending}
+                      onClick={() => revokeGrantMutation.mutate(grant.id)}
+                    >
+                      Revoke
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {bgMemory ? (
+              <div>
+                <p className="muted">
+                  Break-glass memory read at {new Date(bgMemory.exported_at).toLocaleString()} ·{" "}
+                  {bgMemory.facts.length} facts · {bgMemory.answers.length} answers ·{" "}
+                  {bgMemory.events.length} events
+                </p>
+                <ul>
+                  {bgMemory.facts.slice(0, 5).map((fact, idx) => (
+                    <li key={idx}>
+                      {String(fact.fact_key ?? "fact")} · {displayValue(fact.value)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
 
           <h2>Portal adapters</h2>
           {adaptersQuery.isLoading ? <p className="muted">Loading adapters…</p> : null}

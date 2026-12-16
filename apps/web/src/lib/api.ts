@@ -455,6 +455,108 @@ export interface AdminTaskOut {
   payload?: Record<string, unknown>;
 }
 
+export interface AdminConsentOut {
+  id: string;
+  user_id: string;
+  user_email: string | null;
+  scope: string;
+  adapter_id: string | null;
+  granted: boolean;
+  version: string;
+  created_at: string | null;
+}
+
+export interface AuditLogOut {
+  id: number;
+  actor_id: string | null;
+  action: string;
+  entity: string;
+  entity_id: string | null;
+  metadata: Record<string, unknown>;
+  ip: string | null;
+  created_at: string | null;
+}
+
+export interface AdminAgentRunOut {
+  id: string;
+  user_id: string | null;
+  user_email: string | null;
+  kind: string;
+  status: string;
+  model: string | null;
+  steps: number;
+  tokens_in: number | null;
+  tokens_out: number | null;
+  cost_usd: number | null;
+  error: string | null;
+  created_at: string | null;
+  finished_at: string | null;
+}
+
+export interface AdminAgentRunDetailOut extends AdminAgentRunOut {
+  step_records: Array<{
+    idx: number;
+    tool: string;
+    input_hash: string | null;
+    output_hash: string | null;
+    evidence_ok: boolean | null;
+    latency_ms: number | null;
+  }>;
+}
+
+export interface AdminBatchOut {
+  id: string;
+  user_id: string;
+  user_email: string | null;
+  status: string;
+  total: number;
+  queued: number;
+  running: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  awaiting_user: number;
+  estimated_cost_usd: number | null;
+  created_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface AdminBatchDetailOut extends AdminBatchOut {
+  items: Array<{
+    id: string;
+    job_id: string;
+    stage: string;
+    message: string | null;
+    attempts: number;
+    error: string | null;
+    generation_id: string | null;
+    application_id: string | null;
+    position: number;
+    finished_at: string | null;
+  }>;
+}
+
+export interface BreakGlassGrantOut {
+  id: string;
+  admin_id: string;
+  user_id: string;
+  user_email: string | null;
+  reason: string;
+  created_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+  active: boolean;
+}
+
+export interface BreakGlassMemoryOut {
+  exported_at: string;
+  facts: Array<Record<string, unknown>>;
+  answers: Array<Record<string, unknown>>;
+  preferences: Record<string, unknown>;
+  events: Array<Record<string, unknown>>;
+}
+
 export interface AdminUsageOut {
   period: Record<string, string | null>;
   users: number;
@@ -835,4 +937,37 @@ export const api = {
   getAdminTask: (id: string) => apiFetch<AdminTaskOut>(`/api/v1/admin/tasks/${id}`),
   replayAdminTask: (id: string) =>
     apiFetch<AdminTaskOut>(`/api/v1/admin/tasks/${id}/replay`, { method: "POST" }),
+  listAdminConsents: (params?: { user_id?: string; scope?: string; adapter_id?: string }) => {
+    const search = new URLSearchParams();
+    if (params?.user_id) search.set("user_id", params.user_id);
+    if (params?.scope) search.set("scope", params.scope);
+    if (params?.adapter_id) search.set("adapter_id", params.adapter_id);
+    const qs = search.toString();
+    return apiFetch<AdminConsentOut[]>(`/api/v1/admin/consents${qs ? `?${qs}` : ""}`);
+  },
+  listAuditLogs: (params?: { action?: string; entity?: string }) => {
+    const search = new URLSearchParams();
+    if (params?.action) search.set("action", params.action);
+    if (params?.entity) search.set("entity", params.entity);
+    const qs = search.toString();
+    return apiFetch<AuditLogOut[]>(`/api/v1/admin/audit-logs${qs ? `?${qs}` : ""}`);
+  },
+  listAdminAgentRuns: () => apiFetch<AdminAgentRunOut[]>("/api/v1/admin/agent/runs"),
+  getAdminAgentRun: (id: string) =>
+    apiFetch<AdminAgentRunDetailOut>(`/api/v1/admin/agent/runs/${id}`),
+  listAdminBatches: () => apiFetch<AdminBatchOut[]>("/api/v1/admin/batches"),
+  getAdminBatch: (id: string) => apiFetch<AdminBatchDetailOut>(`/api/v1/admin/batches/${id}`),
+  createBreakGlass: (payload: { user_id: string; reason: string; ttl_minutes?: number | null }) =>
+    apiFetch<BreakGlassGrantOut>("/api/v1/admin/break-glass", {
+      method: "POST",
+      body: JSON.stringify({ ttl_minutes: null, ...payload }),
+    }),
+  listBreakGlass: () =>
+    apiFetch<BreakGlassGrantOut[]>("/api/v1/admin/break-glass?active_only=true"),
+  revokeBreakGlass: (id: string) =>
+    apiFetch<BreakGlassGrantOut>(`/api/v1/admin/break-glass/${id}/revoke`, { method: "POST" }),
+  getBreakGlassMemory: (userId: string, grantId: string) =>
+    apiFetch<BreakGlassMemoryOut>(`/api/v1/admin/users/${userId}/memory`, {
+      headers: { "X-Break-Glass-Grant": grantId },
+    }),
 };
