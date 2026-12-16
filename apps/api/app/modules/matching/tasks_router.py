@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ApiError
 from app.db.models import TaskRun, TaskStatus, User
 from app.db.session import get_db
+from app.modules.admin.audit import record_audit
 from app.modules.portals.service import require_admin
 from app.modules.resumes.service import parse_resume_id
 from app.modules.users.router import get_current_user_obj
@@ -146,7 +147,8 @@ async def replay_task(db: AsyncSession, admin: User, task_id: str) -> TaskRun:
     if not resume_id:
         raise ApiError(409, "REPLAY_UNSUPPORTED", "Task payload has no resume_id to replay.")
 
-    replays = list(payload.get("replays") or [])
+    raw_replays = payload.get("replays")
+    replays: list[Any] = list(raw_replays) if isinstance(raw_replays, list) else []
     audit: dict[str, Any] = {
         "at": _iso(_now()),
         "by": str(admin.id),
@@ -175,6 +177,19 @@ async def replay_task(db: AsyncSession, admin: User, task_id: str) -> TaskRun:
         audit["error"] = message
         payload["replays"] = replays
         task.payload = dict(payload)
+        await record_audit(
+            db,
+            actor_id=str(admin.id),
+            action="task.replayed",
+            entity="task_run",
+            entity_id=str(task.id),
+            metadata={
+                "task_name": task.task_name,
+                "from_status": status,
+                "ok": False,
+                "error": message,
+            },
+        )
         await db.commit()
         raise
 
@@ -184,6 +199,14 @@ async def replay_task(db: AsyncSession, admin: User, task_id: str) -> TaskRun:
     audit["ok"] = True
     payload["replays"] = replays
     task.payload = dict(payload)
+    await record_audit(
+        db,
+        actor_id=str(admin.id),
+        action="task.replayed",
+        entity="task_run",
+        entity_id=str(task.id),
+        metadata={"task_name": task.task_name, "from_status": status, "ok": True},
+    )
     await db.commit()
     await db.refresh(task)
     return task

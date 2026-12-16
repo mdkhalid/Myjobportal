@@ -15,7 +15,7 @@ light up with cost once a paid provider reports usage.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,6 +31,7 @@ from app.db.models import (
     User,
     UserQuotaOverride,
 )
+from app.modules.admin.audit import record_audit
 from app.modules.portals.service import require_admin
 from app.modules.usage.schemas import (
     AdminUsageOut,
@@ -445,7 +446,9 @@ async def _list_overrides(db: AsyncSession) -> list[QuotaOverrideOut]:
         QuotaOverrideOut(
             user_id=str(row.user_id),
             email=email,
-            overrides={str(k): v for k, v in dict(row.overrides or {}).items()},
+            overrides={
+                str(k): cast("int | None", v) for k, v in dict(row.overrides or {}).items()
+            },
             updated_by=str(row.updated_by) if row.updated_by else None,
             updated_at=_iso(row.updated_at),
         )
@@ -527,6 +530,14 @@ async def upsert_override(
     if not clean:
         if row is not None:
             await db.delete(row)
+        await record_audit(
+            db,
+            actor_id=str(admin.id),
+            action="quota_override.cleared",
+            entity="user",
+            entity_id=str(target.id),
+            metadata={"overrides": {}, "existed": row is not None},
+        )
         await db.commit()
         return QuotaOverrideOut(
             user_id=str(target.id),
@@ -544,15 +555,25 @@ async def upsert_override(
         )
         db.add(row)
     else:
-        row.overrides = clean
+        row.overrides = cast("dict[str, object]", clean)
         row.updated_by = str(admin.id)
+    await record_audit(
+        db,
+        actor_id=str(admin.id),
+        action="quota_override.set",
+        entity="user",
+        entity_id=str(target.id),
+        metadata={"overrides": dict(clean)},
+    )
     await db.commit()
     await db.refresh(row)
 
     return QuotaOverrideOut(
         user_id=str(target.id),
         email=target.email,
-        overrides={str(k): v for k, v in dict(row.overrides or {}).items()},
+        overrides={
+            str(k): cast("int | None", v) for k, v in dict(row.overrides or {}).items()
+        },
         updated_by=str(row.updated_by) if row.updated_by else None,
         updated_at=_iso(row.updated_at),
     )
@@ -561,9 +582,18 @@ async def upsert_override(
 async def delete_override(db: AsyncSession, admin: User, target_user_id: str) -> None:
     require_admin(admin)
     row = await db.get(UserQuotaOverride, str(target_user_id))
+    existed = row is not None
     if row is not None:
         await db.delete(row)
-        await db.commit()
+    await record_audit(
+        db,
+        actor_id=str(admin.id),
+        action="quota_override.cleared",
+        entity="user",
+        entity_id=str(target_user_id),
+        metadata={"existed": existed},
+    )
+    await db.commit()
 
 
 async def enforce_generation_quota(db: AsyncSession, user: User) -> None:

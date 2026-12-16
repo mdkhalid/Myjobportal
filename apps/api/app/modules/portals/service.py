@@ -26,6 +26,7 @@ from app.db.models import (
     User,
     UserRole,
 )
+from app.modules.admin.audit import record_audit
 from app.modules.portals.schemas import (
     AdapterAdminOut,
     ConnectOut,
@@ -390,13 +391,23 @@ async def list_adapters_admin(db: AsyncSession, admin: User) -> list[AdapterAdmi
 
 
 async def set_adapter_status(
-    db: AsyncSession, admin: User, adapter_id: str, status: str
+    db: AsyncSession, admin: User, adapter_id: str, status: str, ip: str | None = None
 ) -> AdapterAdminOut:
     require_admin(admin)
     if status not in ADAPTER_STATUSES:
         raise ApiError(422, "VALIDATION_ERROR", f"Invalid adapter status: {status}")
     adapter = await _adapter_by_id(db, adapter_id)
+    previous = adapter.status
     adapter.status = status
+    await record_audit(
+        db,
+        actor_id=str(admin.id),
+        action="adapter.status_changed",
+        entity="portal_adapter",
+        entity_id=str(adapter.id),
+        metadata={"from_status": previous, "to_status": status, "domain": adapter.domain},
+        ip=ip,
+    )
     await db.commit()
     await db.refresh(adapter)
     counts = await db.scalar(

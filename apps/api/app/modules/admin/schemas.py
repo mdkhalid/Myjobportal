@@ -1,0 +1,115 @@
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class AuditLogOut(BaseModel):
+    id: int
+    actor_id: str | None = None
+    action: str
+    entity: str
+    entity_id: str | None = None
+    metadata: dict[str, Any] = {}
+    ip: str | None = None
+    created_at: str | None = None
+
+
+class AdminConsentOut(BaseModel):
+    id: str
+    user_id: str
+    user_email: str | None = None
+    scope: str
+    adapter_id: str | None = None
+    granted: bool
+    version: str
+    created_at: str | None = None
+
+
+class AdminAgentRunOut(BaseModel):
+    id: str
+    user_id: str | None = None
+    user_email: str | None = None
+    kind: str
+    status: str
+    model: str | None = None
+    steps: int
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+    cost_usd: float | None = None
+    error: str | None = None
+    created_at: str | None = None
+    finished_at: str | None = None
+
+
+class AdminAgentStepOut(BaseModel):
+    idx: int
+    tool: str
+    input_hash: str | None = None
+    output_hash: str | None = None
+    evidence_ok: bool | None = None
+    latency_ms: int | None = None
+
+
+class AdminAgentRunDetailOut(AdminAgentRunOut):
+    step_records: list[AdminAgentStepOut] = []
+
+
+class AdminBatchOut(BaseModel):
+    id: str
+    user_id: str
+    user_email: str | None = None
+    status: str
+    total: int
+    queued: int
+    running: int
+    succeeded: int
+    failed: int
+    skipped: int
+    awaiting_user: int
+    estimated_cost_usd: float | None = None
+    created_at: str | None = None
+    started_at: str | None = None
+    finished_at: str | None = None
+
+
+class AdminBatchItemOut(BaseModel):
+    id: str
+    job_id: str
+    stage: str
+    message: str | None = None
+    attempts: int
+    error: str | None = None
+    generation_id: str | None = None
+    application_id: str | None = None
+    position: int
+    finished_at: str | None = None
+
+
+class AdminBatchDetailOut(AdminBatchOut):
+    items: list[AdminBatchItemOut] = []
+
+
+class BreakGlassCreateRequest(BaseModel):
+    user_id: str
+    reason: str = Field(min_length=1, max_length=500)
+    ttl_minutes: int | None = Field(default=None, ge=1, le=1440)
+
+
+class BreakGlassGrantOut(BaseModel):
+    id: str
+    admin_id: str
+    user_id: str
+    user_email: str | None = None
+    reason: str
+    created_at: str | None = None
+    expires_at: str | None = None
+    revoked_at: str | None = None
+    active: bool
+
+
+class BreakGlassMemoryOut(BaseModel):
+    exported_at: str
+    facts: list[dict[str, Any]] = []
+    answers: list[dict[str, Any]] = []
+    preferences: dict[str, Any] = {}
+    events: list[dict[str, Any]] = []

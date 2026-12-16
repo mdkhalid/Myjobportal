@@ -126,7 +126,10 @@ async def list_adapters_admin_endpoint(
 async def patch_adapter_endpoint(
     adapter_id: str,
     payload: AdapterAdminPatchRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user_obj),
 ) -> AdapterAdminOut:
-    return await set_adapter_status(db, current_user, adapter_id, payload.status)
+    return await set_adapter_status(
+        db, current_user, adapter_id, payload.status, ip=_client_ip(request)
+    )

@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     # downloadable; <= 0 means downloads never expire.
     memory_export_retention_days: int = 7
 
+    # Break-glass user-memory access (F-ADM-07): default/max grant TTL.
+    break_glass_ttl_minutes: int = 60
+    break_glass_max_ttl_minutes: int = 1440
+
     feature_auto_apply: bool = False
     feature_browser_worker: bool = False
     browser_worker_timeout_seconds: int = 120
