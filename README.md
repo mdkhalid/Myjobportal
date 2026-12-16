@@ -245,9 +245,15 @@ pnpm build
   (Mailpit defaults). Daily/weekly saved-search match digest via ARQ cron +
   signed unsubscribe link. Verification/reset transactional emails and a
   production email provider remain deferred.
+- [x] Admin source health/sync controls + feedback aggregates
+  (F-JOB-07/F-ADM-01/F-MATCH-05 slice): `GET/PATCH /api/v1/admin/sources`
+  (health/counts/enable-disable, audited) + `POST /api/v1/admin/sources/{id}/sync`
+  (manual ingest trigger, audited, last_error recorded) and
+  `GET /api/v1/admin/feedback/summary` (action totals, top saved/dismissed
+  companies, recent signals) surfaced in the Admin console.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
   pilot ? seeded adapters stay unreviewed); hybrid/LLM recall, agent
-  clarification (F-AGT-04), admin feedback aggregates / source-health admin,
+  clarification (F-AGT-04), per-source metrics/full source-config CRUD,
   and the RLS app-role switch remain deferred.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

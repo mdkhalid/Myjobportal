@@ -522,9 +522,10 @@ Polling fallback:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/admin/sources` | list + health |
-| PATCH | `/admin/sources/{id}` | enable/disable, update config |
-| POST | `/admin/sources/{id}/sync` | trigger ingest |
+| GET | `/admin/sources` | list + health (**implemented**: enabled, last sync/error, total/active job counts) |
+| PATCH | `/admin/sources/{id}` | enable/disable, update config (**implemented**: `enabled`/`config`; audited) |
+| POST | `/admin/sources/{id}/sync` | trigger ingest (**implemented**: wraps existing adapter ingest, records `source.synced`/`source.sync_failed` audit + last_error; 409 when disabled) |
+| GET | `/admin/feedback/summary` | match-feedback aggregates (**implemented**: action totals, top saved/dismissed companies, recent signals) |
 | GET | `/admin/tasks` / `/admin/tasks/{id}` | task monitor + detail (**implemented**: `status`/`task_name`/`user_id` filters, admin-only) |
 | POST | `/admin/tasks/{id}/replay` | replay failed/dead task (**implemented**: allowlisted idempotent `parse_resume` handler, 409 state/type guards, `payload.replays` audit; unsupported types `REPLAY_UNSUPPORTED`) |
 | GET | `/admin/llm/usage` | cost/tokens dashboard (**implemented**: totals, by model/purpose, top users, budget, overrides; `from/to/group_by` filters not yet supported) |

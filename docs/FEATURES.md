@@ -79,6 +79,8 @@ Priority: **P0** = MVP blocker · **P1** = next · **P2** = later · Phases refe
 | F-SEARCH-02 | New-match alerts | P1 | 2 |
 | F-ADM-01 | Source management | P1 | 2 |
 | F-ADM-02 | Task/DLQ monitor & replay | P1 | 2 |
+| F-JOB-07 | Partial: admin source list with health (enabled, last sync, last error, total/active job counts) + enable/disable + manual sync trigger (`/admin/sources`, audited). Per-source metrics exported to dashboards deferred |
+| F-ADM-01 | Partial: admin source list/health + enable/disable + trigger sync implemented (`/admin/sources`); full source-config CRUD (rate limits/mapping) and a dedicated source-health dashboard deferred |
 
 | F-NOTIF-03 | Partial (migration `phase2_013`): dev SMTP sender (Mailpit defaults, stdlib) + immediate transactional email for `generation.completed` when enabled + daily/weekly saved-search match digest (`send_match_digests`, ARQ cron) with unsubscribe link/token endpoint; non-security unsubscribe honored. Verification/reset/application-reminder transactional emails not wired (no auth-email flow/reminder scheduler yet); production email provider blocked |
 | F-NOTIF-04 | ? Implemented (migration `phase2_013`): per-user `notification_preferences` (RLS) with per-type in-app/email channel toggles, digest frequency (`off|daily|weekly`), quiet-hours window + timezone, and non-security email unsubscribe; `GET/PUT /api/v1/notifications/preferences` + Profile-page UI. `publish_notification` enforces prefs/quiet hours (SSE suppressed during quiet hours; security emails never disableable). Per-stream cap/heartbeat limits beyond existing SSE behavior not changed |
