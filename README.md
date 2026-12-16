@@ -236,8 +236,18 @@ pnpm build
   (60m default / 1440m max) — gating `GET /admin/users/{id}/memory` via
   `X-Break-Glass-Grant` with every access audited. Admin console sections
   for all of the above on `/app/admin`.
+- [x] Notification preferences + digest (F-NOTIF-04/03, migration
+  `phase2_013`): per-user `notification_preferences` (RLS) with per-type
+  in-app/email toggles, quiet-hours window/timezone, digest frequency, and
+  non-security unsubscribe; Profile-page UI + `GET/PUT /notifications/preferences`.
+  `publish_notification` enforces prefs/quiet hours (SSE suppressed during
+  quiet hours) and sends generation-ready transactional email via dev SMTP
+  (Mailpit defaults). Daily/weekly saved-search match digest via ARQ cron +
+  signed unsubscribe link. Verification/reset transactional emails and a
+  production email provider remain deferred.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
-  pilot — seeded adapters stay unreviewed); notification preferences/
-  digests, hybrid/LLM recall, and the RLS app-role switch remain deferred.
+  pilot ? seeded adapters stay unreviewed); hybrid/LLM recall, agent
+  clarification (F-AGT-04), admin feedback aggregates / source-health admin,
+  and the RLS app-role switch remain deferred.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

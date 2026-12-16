@@ -464,8 +464,23 @@ Forgets all preference signals and learned weights for the user (toggle state ke
 ### POST `/notifications/read`
 `{ "ids": ["..."] }` → `204`. Empty `ids` = mark all.
 
-### GET `/notifications/preferences` / PATCH same
-Per-type email/in-app toggles; digest frequency.
+### GET `/notifications/preferences` / PUT same
+Per-type channel toggles + quiet hours + digest (F-NOTIF-04/03).
+```json
+{
+  "channels": { "saved_search.match": { "in_app": true, "email": false }, "generation.completed": { "in_app": true, "email": true } },
+  "digest_frequency": "off|daily|weekly",
+  "quiet_hours_enabled": false,
+  "quiet_hours_start": 22,
+  "quiet_hours_end": 8,
+  "quiet_hours_timezone": "UTC",
+  "email_unsubscribed": false
+}
+```
+`PUT` accepts a partial body (merged per type; security types cannot be disabled). Quiet hours suppress real-time SSE push (in-app rows still persisted). Digest frequency controls saved-search match digests (dev SMTP/Mailpit); generation-ready email is sent immediately when that channel is enabled.
+
+### GET `/notifications/unsubscribe?token=...` (public)
+Signed unsubscribe link for non-security emails; sets `email_unsubscribed=true`.
 
 ### GET `/notifications/stream` (SSE)
 Headers: `Accept: text/event-stream`. Optional `Last-Event-ID` for replay.
