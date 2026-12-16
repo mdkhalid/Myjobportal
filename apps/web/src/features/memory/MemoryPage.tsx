@@ -28,6 +28,46 @@ function PreferencesCard() {
   const queryClient = useQueryClient();
   const [forgetArmed, setForgetArmed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
+
+  const runExport = async () => {
+    setExporting(true);
+    setExportStatus("Preparing your export ZIP…");
+    try {
+      const created = await api.requestMemoryExport();
+      let status = await api.getMemoryExport(created.task_id);
+      let attempts = 0;
+      while ((status.status === "queued" || status.status === "running") && attempts < 30) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        attempts += 1;
+        status = await api.getMemoryExport(created.task_id);
+      }
+      if (status.status === "failed") {
+        setMessage(`Export failed.${status.error ? ` ${status.error}` : ""}`);
+        setExportStatus(null);
+        return;
+      }
+      if (status.status !== "succeeded") {
+        setMessage("Export is still preparing — please try again in a moment.");
+        setExportStatus(null);
+        return;
+      }
+      const blob = await api.downloadMemoryExport(created.task_id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "memory-export.zip";
+      link.click();
+      URL.revokeObjectURL(url);
+      setExportStatus("Export ready — check your downloads.");
+    } catch {
+      setMessage("Export failed.");
+      setExportStatus(null);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const prefsQuery = useQuery({ queryKey: ["preferences"], queryFn: () => api.getPreferences() });
   const data = prefsQuery.data;
@@ -128,23 +168,17 @@ function PreferencesCard() {
             <button
               type="button"
               className="button secondary small"
-              onClick={async () => {
-                try {
-                  const blob = await api.exportMemoryBlob();
-                  const url = URL.createObjectURL(blob);
-                  const link = document.createElement("a");
-                  link.href = url;
-                  link.download = "memory-export.json";
-                  link.click();
-                  URL.revokeObjectURL(url);
-                } catch {
-                  setMessage("Export failed.");
-                }
-              }}
+              disabled={exporting}
+              onClick={() => void runExport()}
             >
-              Export memory (JSON)
+              {exporting ? "Exporting…" : "Export memory (ZIP)"}
             </button>
           </div>
+          {exportStatus ? (
+            <p className="muted" role="status">
+              {exportStatus}
+            </p>
+          ) : null}
         </>
       ) : null}
     </div>

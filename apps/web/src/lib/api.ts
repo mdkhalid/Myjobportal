@@ -288,6 +288,18 @@ export interface PreferencesOut {
   updated_at: string | null;
 }
 
+export interface MemoryExportStatusOut {
+  task_id: string;
+  status: string;
+  download_url: string | null;
+  expires_at: string | null;
+  counts: Record<string, number> | null;
+  error: string | null;
+  created_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
 export interface AgentStepOut {
   idx: number;
   tool: string;
@@ -789,9 +801,13 @@ export const api = {
       body: JSON.stringify({ enabled }),
     }),
   forgetPreferences: () => apiFetch<void>("/api/v1/memory/preferences", { method: "DELETE" }),
-  exportMemoryBlob: async (): Promise<Blob> => {
+  requestMemoryExport: () =>
+    apiFetch<{ task_id: string; status: string }>("/api/v1/memory/export", { method: "POST" }),
+  getMemoryExport: (taskId: string) =>
+    apiFetch<MemoryExportStatusOut>(`/api/v1/memory/export/${taskId}`),
+  downloadMemoryExport: async (taskId: string): Promise<Blob> => {
     const token = getAccessToken();
-    const response = await fetch("/api/v1/memory/export", {
+    const response = await fetch(`/api/v1/memory/export/${taskId}/download`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       credentials: "include",
     });

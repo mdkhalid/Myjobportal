@@ -1,10 +1,13 @@
-import json
-
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User
 from app.db.session import get_db
+from app.modules.memory.export import (
+    download_export,
+    get_export_status,
+    request_memory_export,
+)
 from app.modules.memory.preferences import (
     forget_preferences,
     get_preferences,
@@ -15,6 +18,8 @@ from app.modules.memory.schemas import (
     AnswerListOut,
     AnswerOut,
     AnswerPatchRequest,
+    ExportCreatedOut,
+    ExportStatusOut,
     FactCreateRequest,
     FactListOut,
     FactOut,
@@ -31,7 +36,6 @@ from app.modules.memory.service import (
     confirm_fact,
     create_answer,
     create_fact,
-    export_memory,
     forget_answer,
     forget_entity,
     forget_fact,
@@ -233,14 +237,40 @@ async def provenance_endpoint(
     return await get_provenance(db, current_user, entity, entity_id)
 
 
-@router.get("/export")
+@router.post("/export", status_code=202, response_model=ExportCreatedOut)
 async def export_endpoint(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user_obj),
+) -> ExportCreatedOut:
+    # Async export (F-MEM-04): creates the task and executes it inline
+    # (house pattern); poll GET /export/{task_id} for the outcome.
+    task = await request_memory_export(db, current_user)
+    status = task.status.value if hasattr(task.status, "value") else str(task.status)
+    return ExportCreatedOut(task_id=str(task.id), status=status)
+
+
+@router.get("/export/{task_id}", response_model=ExportStatusOut)
+async def export_status_endpoint(
+    task_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> ExportStatusOut:
+    data = await get_export_status(db, current_user, task_id)
+    return ExportStatusOut(**data)
+
+
+@router.get("/export/{task_id}/download")
+async def export_download_endpoint(
+    task_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
 ) -> Response:
-    data = await export_memory(db, current_user)
+    data, file_name = await download_export(db, current_user, task_id)
     return Response(
-        content=json.dumps(data),
-        media_type="application/json",
-        headers={"Content-Disposition": 'attachment; filename="memory-export.json"'},
+        content=data,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{file_name}"',
+            "Cache-Control": "no-store",
+        },
     )

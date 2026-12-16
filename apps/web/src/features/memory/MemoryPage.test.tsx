@@ -78,7 +78,19 @@ vi.mock("../../lib/api", () => ({
     confirmAnswer: vi.fn(async () => ({})),
     deleteAnswer: vi.fn(async () => undefined),
     createAnswer: vi.fn(async () => ({})),
-    exportMemoryBlob: vi.fn(async () => new Blob(["{}"])),
+    requestMemoryExport: vi.fn(async () => ({ task_id: "task-1", status: "queued" })),
+    getMemoryExport: vi.fn(async () => ({
+      task_id: "task-1",
+      status: "succeeded",
+      download_url: "/api/v1/memory/export/task-1/download",
+      expires_at: "2026-12-23T00:00:00Z",
+      counts: { facts: 1, answers: 0, consents: 0, preference_signals: 3, events: 1 },
+      error: null,
+      created_at: null,
+      started_at: null,
+      finished_at: null,
+    })),
+    downloadMemoryExport: vi.fn(async () => new Blob(["zip-bytes"])),
   },
 }));
 
@@ -106,6 +118,25 @@ describe("MemoryPage", () => {
 
     await waitFor(() => expect(api.togglePreferences).toHaveBeenCalledWith(false));
     expect(await screen.findByText("learning off")).toBeInTheDocument();
+  });
+
+  it("requests, polls, and downloads the async memory export ZIP", async () => {
+    const { api } = await import("../../lib/api");
+    URL.createObjectURL = vi.fn(() => "blob:memory-export");
+    URL.revokeObjectURL = vi.fn(() => undefined);
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: /export memory \(zip\)/i }));
+
+    await waitFor(() => expect(api.requestMemoryExport).toHaveBeenCalled());
+    await waitFor(() => expect(api.getMemoryExport).toHaveBeenCalledWith("task-1"));
+    await waitFor(() => expect(api.downloadMemoryExport).toHaveBeenCalledWith("task-1"));
+    expect(await screen.findByText(/export ready/i)).toBeInTheDocument();
+    expect(clickSpy).toHaveBeenCalled();
+    clickSpy.mockRestore();
   });
 
   it("confirms an unconfirmed fact and shows unconsented answer state", async () => {

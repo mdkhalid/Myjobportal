@@ -1,4 +1,7 @@
+import io
+import json
 import uuid
+import zipfile
 
 from fastapi.testclient import TestClient
 
@@ -11,6 +14,23 @@ def _auth_headers(client: TestClient, prefix: str = "prefs") -> dict[str, str]:
     )
     assert response.status_code == 201, response.text
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def _export_sections(client: TestClient, headers: dict[str, str]) -> dict:
+    created = client.post("/api/v1/memory/export", headers=headers)
+    assert created.status_code == 202, created.text
+    task_id = created.json()["task_id"]
+    status = client.get(f"/api/v1/memory/export/{task_id}", headers=headers)
+    assert status.status_code == 200, status.text
+    assert status.json()["status"] == "succeeded", status.text
+    downloaded = client.get(status.json()["download_url"], headers=headers)
+    assert downloaded.status_code == 200, downloaded.text
+    archive = zipfile.ZipFile(io.BytesIO(downloaded.content))
+    return {
+        name: json.loads(archive.read(name))
+        for name in archive.namelist()
+        if name.endswith(".json")
+    }
 
 
 def test_preferences_default_view_toggle_and_forget(client: TestClient) -> None:
@@ -38,9 +58,8 @@ def test_preferences_default_view_toggle_and_forget(client: TestClient) -> None:
         for c in consents.json()
     ), consents.text
 
-    exported = client.get("/api/v1/memory/export", headers=headers)
-    assert exported.status_code == 200, exported.text
-    assert exported.json()["preferences"]["enabled"] is False
+    sections = _export_sections(client, headers)
+    assert sections["preferences.json"]["enabled"] is False
 
     reenabled = client.post(
         "/api/v1/memory/preferences/toggle", json={"enabled": True}, headers=headers

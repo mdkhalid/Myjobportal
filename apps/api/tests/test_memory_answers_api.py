@@ -1,4 +1,7 @@
+import io
+import json
 import uuid
+import zipfile
 
 from fastapi.testclient import TestClient
 
@@ -24,6 +27,23 @@ def _create_answer(headers: dict[str, str], client: TestClient, **overrides: obj
     response = client.post("/api/v1/memory/answers", json=payload, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def _export_sections(client: TestClient, headers: dict[str, str]) -> dict:
+    created = client.post("/api/v1/memory/export", headers=headers)
+    assert created.status_code == 202, created.text
+    task_id = created.json()["task_id"]
+    status = client.get(f"/api/v1/memory/export/{task_id}", headers=headers)
+    assert status.status_code == 200, status.text
+    assert status.json()["status"] == "succeeded", status.text
+    downloaded = client.get(status.json()["download_url"], headers=headers)
+    assert downloaded.status_code == 200, downloaded.text
+    archive = zipfile.ZipFile(io.BytesIO(downloaded.content))
+    return {
+        name: json.loads(archive.read(name))
+        for name in archive.namelist()
+        if name.endswith(".json")
+    }
 
 
 def test_answer_crud_confirm_patch_and_forget(client: TestClient) -> None:
@@ -116,9 +136,8 @@ def test_forget_entity_and_export_include_answers(client: TestClient) -> None:
     headers = _auth_headers(client)
     answer = _create_answer(headers, client)
 
-    exported = client.get("/api/v1/memory/export", headers=headers)
-    assert exported.status_code == 200, exported.text
-    assert [item["id"] for item in exported.json()["answers"]] == [answer["id"]]
+    sections = _export_sections(client, headers)
+    assert [item["id"] for item in sections["answers.json"]] == [answer["id"]]
 
     forgotten = client.post(
         "/api/v1/memory/forget",

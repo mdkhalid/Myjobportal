@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     monthly_budget_usd: float = 50.0
     quota_warning_threshold: float = 0.8
 
+    # Async memory export (F-MEM-04): days a finished export stays
+    # downloadable; <= 0 means downloads never expire.
+    memory_export_retention_days: int = 7
+
     feature_auto_apply: bool = False
     feature_browser_worker: bool = False
     browser_worker_timeout_seconds: int = 120

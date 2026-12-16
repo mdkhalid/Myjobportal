@@ -124,3 +124,20 @@ class PreferencesOut(BaseModel):
 
 class PreferenceToggleRequest(BaseModel):
     enabled: bool
+
+
+class ExportCreatedOut(BaseModel):
+    task_id: str
+    status: str
+
+
+class ExportStatusOut(BaseModel):
+    task_id: str
+    status: str
+    download_url: str | None = None
+    expires_at: str | None = None
+    counts: dict[str, int] | None = None
+    error: str | None = None
+    created_at: str | None = None
+    started_at: str | None = None
+    finished_at: str | None = None

@@ -7,6 +7,7 @@ from arq.connections import RedisSettings
 
 from app.core.config import get_settings
 from app.db.session import async_session_factory
+from app.modules.memory.export import run_memory_export_by_id
 from app.modules.resumes.service import parse_resume_id
 from app.modules.saved_searches.service import evaluate_all_saved_searches
 
@@ -24,8 +25,15 @@ async def evaluate_saved_searches_task(ctx: dict[str, Any]) -> dict[str, int]:
         return result.model_dump()
 
 
+async def export_memory_task(ctx: dict[str, Any], task_id: str) -> str:
+    _ = ctx
+    async with async_session_factory() as db:
+        task = await run_memory_export_by_id(db, task_id)
+        return str(task.status.value if hasattr(task.status, "value") else task.status)
+
+
 class WorkerSettings:
-    functions = [parse_resume_task, evaluate_saved_searches_task]
+    functions = [parse_resume_task, evaluate_saved_searches_task, export_memory_task]
     cron_jobs = [
         cron(evaluate_saved_searches_task, minute={0, 30}, unique=True),
     ]
