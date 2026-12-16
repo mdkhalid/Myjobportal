@@ -216,9 +216,18 @@ pnpm build
   `POST /admin/tasks/{id}/replay` for failed/dead `parse_resume` runs via an
   allowlisted idempotent handler with 409 guards and a `payload.replays` audit;
   Admin console Task monitor with a Replay button.
+- [x] Async memory export (F-MEM-04 leftover): `POST /memory/export` → `202
+  {task_id}` (`export_memory` task_runs row, executed inline per house
+  pattern, ARQ worker function registered), `GET /memory/export/{task_id}`
+  owner-scoped status with counts/expiry, and owner-only ZIP download
+  (`application/zip`, 7-day expiry via `memory_export_retention_days`)
+  containing facts, answers, consents, preferences, events, and a manifest.
+  `export.created`/`export.failed` audit events + `memory.export_ready`/
+  `memory.export_failed` notifications; no schema change. The synchronous
+  JSON download is replaced; Memory page polls then downloads the ZIP.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
-  pilot — seeded adapters stay unreviewed); email digests, async export ZIP,
-  hybrid/LLM recall, the RLS app-role switch, and the dedicated admin
+  pilot — seeded adapters stay unreviewed); email digests, hybrid/LLM
+  recall, the RLS app-role switch, and the dedicated admin
   audit/break-glass console remain deferred.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
