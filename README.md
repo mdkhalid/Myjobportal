@@ -225,9 +225,19 @@ pnpm build
   `export.created`/`export.failed` audit events + `memory.export_ready`/
   `memory.export_failed` notifications; no schema change. The synchronous
   JSON download is replaced; Memory page polls then downloads the ZIP.
+- [x] Admin audit + consent console and break-glass (F-ADM-07, migration
+  `phase2_012`): append-only `audit_logs` (RLS by actor; app role
+  SELECT/INSERT only) recording adapter-status, quota-override, and
+  task-replay writes. Admin endpoints: `GET /admin/consents` history
+  (user/scope/adapter/granted), `GET /admin/audit-logs`, `GET
+  /admin/agent/runs[/{id}]` (hash-only steps), `GET /admin/batches[/{id}]`
+  per-item outcomes, and break-glass grants (`POST/GET
+  /admin/break-glass`, revoke) — reason-bound (≥10 chars), time-limited
+  (60m default / 1440m max) — gating `GET /admin/users/{id}/memory` via
+  `X-Break-Glass-Grant` with every access audited. Admin console sections
+  for all of the above on `/app/admin`.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
-  pilot — seeded adapters stay unreviewed); email digests, hybrid/LLM
-  recall, the RLS app-role switch, and the dedicated admin
-  audit/break-glass console remain deferred.
+  pilot — seeded adapters stay unreviewed); notification preferences/
+  digests, hybrid/LLM recall, and the RLS app-role switch remain deferred.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

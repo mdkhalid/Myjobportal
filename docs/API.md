@@ -12,8 +12,9 @@ Base URL: `/api/v1` · Content type: `application/json` (except uploads/SSE) · 
 > | Portals & consent | `GET /portals` (bare list; `id`, nested `account.status`), `POST /portals/{id}/connect` (202, `live_view_url: null`), `GET /portals/accounts`, `DELETE /portals/{id}`, `POST/GET /consents`, admin `GET/PATCH /admin/portals` | Live view not wired; `create` mode does not yet require a distinct `auto_create_accounts` consent (account creation deferred); admin paths are `/admin/portals`, not `/admin/adapters` |
 > | Memory | Facts/answers CRUD + confirm + forget + provenance + `POST /memory/facts/sync`; answers ranked by deterministic token similarity; preference learning (`GET /memory/preferences`, `POST /memory/preferences/toggle`, `DELETE /memory/preferences`) feeding a capped ±15pt adjustment in matching/agent scores; async export `POST /memory/export` (202) + `GET /memory/export/{task_id}` status + owner-only ZIP download (7-day expiry, inline execution per house pattern) | Embeddings are stored null until an embedding provider exists; no global de-identified learning aggregates; expired-export object cleanup deferred |
 > | Usage & quotas | `GET /usage/me` (period `totals`, `quotas` map of used/limit/remaining/percent/warning/exceeded/reset_at, 14-day `daily`, `notes`); admin `GET /admin/llm/usage` (totals, budget, by_model, by_purpose, top_users, overrides), `POST /admin/users/{id}/quota` `{overrides}`, `DELETE /admin/users/{id}/quota`; new generations/applications over the monthly quota and new batches over the daily cap return `402 QUOTA_EXCEEDED` | Deterministic local cost is $0/null tokens; browser spend and per-adapter live submission caps are unmetered; cache-hit rate, anomaly alerts, and preflight quota readout are deferred; admin-wide reads use the owner connection (RLS FORCE/app-role switch pending) |
+> | Admin audit & break-glass | `GET /admin/consents` (history filters), `GET /admin/audit-logs`, `GET /admin/agent/runs[/{id}]`, `GET /admin/batches[/{id}]`, `POST/GET /admin/break-glass` + revoke, `GET /admin/users/{id}/memory` (break-glass gated, audited); AdminPage console sections | Audit rows are actor-scoped under RLS (cross-admin visibility needs the privileged route at app-role cutover); `GET /admin/users?q=` lookup and source-health admin remain deferred |
 >
-> New error codes in use: `AGENT_JOB_NOT_RETRIEVED`, `AGENT_STEP_BUDGET`, `PORTAL_NOT_ALLOWLISTED`, `CONSENT_REQUIRED`, `ADAPTER_DISABLED`, `BATCH_BUDGET_EXCEEDED`, `QUOTA_EXCEEDED` (402), `EXPORT_NOT_READY` (409), `EXPORT_EXPIRED` (410).
+> New error codes in use: `AGENT_JOB_NOT_RETRIEVED`, `AGENT_STEP_BUDGET`, `PORTAL_NOT_ALLOWLISTED`, `CONSENT_REQUIRED`, `ADAPTER_DISABLED`, `BATCH_BUDGET_EXCEEDED`, `QUOTA_EXCEEDED` (402), `EXPORT_NOT_READY` (409), `EXPORT_EXPIRED` (410), `BREAK_GLASS_REQUIRED`/`BREAK_GLASS_EXPIRED`/`BREAK_GLASS_REVOKED` (403).
 
 ## 1. Conventions
 
@@ -514,13 +515,17 @@ Polling fallback:
 | GET | `/admin/llm/usage` | cost/tokens dashboard (**implemented**: totals, by model/purpose, top users, budget, overrides; `from/to/group_by` filters not yet supported) |
 | GET | `/admin/portals` / PATCH `/admin/portals/{id}` | adapter health, enable/disable, version (**implemented**; `/admin/adapters` is the target name, canary still deferred) |
 | POST | `/admin/adapters/{id}/canary` | dry-run adapter check |
-| GET | `/admin/batches?status=` | batch monitor |
-| GET | `/admin/consents?user_id=` | consent audit |
+| GET | `/admin/batches?status=&user_id=` / `/{id}` | batch monitor + per-item outcomes (**implemented**: counts, item stages/messages/errors; admin-only) |
+| GET | `/admin/consents?user_id=&scope=&adapter_id=&granted=` | consent audit (**implemented**: full history newest-first with user email, version, timestamp; invalid scope `422`) |
+| GET | `/admin/audit-logs?actor_id=&action=&entity=&entity_id=` | audit trail (**implemented**, migration `phase2_012`) |
+| GET | `/admin/agent/runs?user_id=&status=&kind=` / `/{id}` | agent inspection (**implemented**: hashes/counts/cost only, no payloads or secrets) |
+| POST/GET | `/admin/break-glass`, `POST /admin/break-glass/{id}/revoke` | break-glass grants (**implemented**: reason ≥10 chars, TTL 60m default/1440m max via `break_glass_ttl_minutes`/`break_glass_max_ttl_minutes`) |
+| GET | `/admin/users/{id}/memory` | break-glass memory read (**implemented**: requires `X-Break-Glass-Grant` for same admin+user; `403 BREAK_GLASS_REQUIRED/EXPIRED/REVOKED`; every access audited) |
 | GET | `/admin/users?q=` | lookup |
-| POST | `/admin/users/{id}/quota` | per-user quota override (**implemented**: POST upserts `{overrides}`, DELETE clears; admin UI in `/app/admin`) |
+| POST | `/admin/users/{id}/quota` | per-user quota override (**implemented**: POST upserts `{overrides}`, DELETE clears; admin UI in `/app/admin`; both audited) |
 | GET | `/admin/flags` / PATCH | feature flags |
 
-All admin writes append to `audit_logs`. Reading user memories or resume content requires break-glass and is audited.
+All admin writes append to `audit_logs` (append-only; app role has SELECT/INSERT grants only, RLS by actor — cross-admin visibility under the app-role cutover needs the documented privileged route, as with phase2_010/011 admin reads). Reading user memories requires a valid break-glass grant and is audited (`break_glass.granted/accessed/revoked`); adapter-status, quota, and task-replay writes are audited as `adapter.status_changed`, `quota_override.set/cleared`, `task.replayed`.
 
 ## 14. Rate limits (defaults)
 
