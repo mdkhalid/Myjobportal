@@ -32,7 +32,7 @@ from app.db.models import (
     User,
 )
 from app.modules.agent.tools import get_master_resume_tool
-from app.modules.batches.preflight import batch_event, run_preflight
+from app.modules.batches.preflight import batch_event, quota_shortfalls, run_preflight
 from app.modules.batches.schemas import (
     BatchCreateRequest,
     BatchDetailOut,
@@ -40,10 +40,11 @@ from app.modules.batches.schemas import (
     BatchOut,
     ExclusionOut,
     PreflightOut,
+    PreflightQuotaOut,
 )
 from app.modules.generation.service import request_generation
 from app.modules.notifications.service import publish_event
-from app.modules.usage.service import enforce_daily_batch_cap
+from app.modules.usage.service import enforce_daily_batch_cap, get_user_quotas
 
 RUNNING_STAGES = {
     ApplyStage.generating_resume,
@@ -128,6 +129,9 @@ def _detail_out(batch: Batch, *, preflight: PreflightOut | None = None) -> Batch
             ],
             total_requested=int(stored.get("total_requested", 0)),
             estimated_cost_usd=float(stored.get("estimated_cost_usd", 0.0)),
+            quota=PreflightQuotaOut.model_validate(stored["quota"])
+            if isinstance(stored.get("quota"), dict)
+            else None,
         )
     return BatchDetailOut(
         **_batch_out(batch).model_dump(),
@@ -219,6 +223,36 @@ async def create_batch(db: AsyncSession, user: User, payload: BatchCreateRequest
     preflight_data = run_preflight(candidates, limit=payload.options.limit)
     accepted: list[str] = preflight_data["accepted"]
 
+    quotas = await get_user_quotas(db, user)
+    shortfalls = quota_shortfalls(quotas, accepted=len(accepted))
+    quota_readout = PreflightQuotaOut(
+        quotas=quotas,
+        accepted=len(accepted),
+        sufficient=not shortfalls,
+        shortfalls=shortfalls,
+    )
+    if shortfalls:
+        first_key = next(iter(shortfalls))
+        metric = quotas[first_key]
+        raise ApiError(
+            402,
+            "QUOTA_EXCEEDED",
+            "Batch preflight quota is insufficient.",
+            details={
+                "metric": first_key,
+                "limit": metric.limit,
+                "used": metric.used,
+                "remaining": metric.remaining,
+                "reset_at": metric.reset_at,
+                "accepted": len(accepted),
+                "shortfalls": shortfalls,
+                "upgrade": (
+                    "Reduce the batch size, upgrade your plan, "
+                    "or ask an admin for a quota override."
+                ),
+            },
+        )
+
     snapshot = selection.model_dump()
     snapshot["job_ids"] = accepted
     snapshot["preflight"] = {
@@ -226,6 +260,7 @@ async def create_batch(db: AsyncSession, user: User, payload: BatchCreateRequest
         "exclusions": preflight_data["exclusions"],
         "total_requested": preflight_data["total_requested"],
         "estimated_cost_usd": preflight_data["estimated_cost_usd"],
+        "quota": quota_readout.model_dump(),
     }
 
     batch = Batch(
@@ -263,6 +298,7 @@ async def create_batch(db: AsyncSession, user: User, payload: BatchCreateRequest
         ],
         total_requested=int(preflight_data["total_requested"]),
         estimated_cost_usd=float(preflight_data["estimated_cost_usd"]),
+        quota=quota_readout,
     )
     return _detail_out(created, preflight=preflight)
 

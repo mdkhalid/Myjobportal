@@ -16,6 +16,7 @@ from app.db.models import (
     ResumeKind,
     User,
     UserProfile,
+    UserQuotaOverride,
     UserRole,
     UserStatus,
 )
@@ -153,6 +154,26 @@ async def main() -> int:
             preflight.accepted == [str(jobs["ok1"].id), str(jobs["ok2"].id)],
             f"unexpected accepted: {preflight.accepted}",
         )
+        quota = preflight.quota
+        _check(quota is not None, "preflight must include quota readout")
+        assert quota is not None
+        _check(quota.accepted == 2 and quota.sufficient, f"unexpected quota readout: {quota}")
+        _check(
+            {
+                "monthly_generation_limit",
+                "monthly_application_limit",
+                "daily_batch_limit",
+            }
+            <= set(quota.quotas),
+            f"quota metrics missing: {list(quota.quotas)}",
+        )
+        fetched = await get_batch(db, user, created.id)
+        _check(
+            fetched.preflight is not None
+            and fetched.preflight.quota is not None
+            and fetched.preflight.quota.accepted == 2,
+            "preflight quota readout must persist on the batch snapshot",
+        )
         reasons = {e.job_id: e.reason for e in preflight.exclusions}
         _check(reasons[str(jobs["expired"].id)] == "job_expired", f"reasons: {reasons}")
         _check(reasons[str(jobs["applied"].id)] == "already_applied", f"reasons: {reasons}")
@@ -245,6 +266,54 @@ async def main() -> int:
             _check(exc.status_code == 409, f"expected 409, got {exc.status_code}")
         else:
             _check(False, "starting a cancelled batch must fail")
+
+        # Preflight quota readout blocks when remaining quota cannot cover the batch.
+        override = await db.get(UserQuotaOverride, user.id)
+        if override is None:
+            override = UserQuotaOverride(user_id=user.id, overrides={})
+            db.add(override)
+        override.overrides = {"monthly_generation_limit": 2}
+        await db.commit()
+        try:
+            await create_batch(
+                db,
+                user,
+                BatchCreateRequest(
+                    resume_id=str(resume.id),
+                    selection=BatchSelection(mode="selected", job_ids=[str(jobs["ok1"].id)]),
+                ),
+            )
+        except ApiError as exc:
+            _check(
+                exc.status_code == 402 and exc.code == "QUOTA_EXCEEDED",
+                f"expected 402 QUOTA_EXCEEDED, got {exc.status_code} {exc.code}",
+            )
+            _check("shortfalls" in exc.details, "quota error must expose shortfalls")
+        else:
+            _check(False, "preflight must block when generation quota is insufficient")
+
+        refreshed_override = await db.get(UserQuotaOverride, user.id)
+        assert refreshed_override is not None
+        refreshed_override.overrides = {"monthly_generation_limit": 3}
+        await db.commit()
+        allowed = await create_batch(
+            db,
+            user,
+            BatchCreateRequest(
+                resume_id=str(resume.id),
+                selection=BatchSelection(mode="selected", job_ids=[str(jobs["ok1"].id)]),
+            ),
+        )
+        allowed_quota = allowed.preflight.quota if allowed.preflight is not None else None
+        _check(allowed_quota is not None, "preflight quota readout missing")
+        assert allowed_quota is not None
+        gen_metric = allowed_quota.quotas["monthly_generation_limit"]
+        _check(
+            gen_metric.limit == 3 and gen_metric.used == 2 and gen_metric.remaining == 1,
+            f"unexpected generation metric: {gen_metric}",
+        )
+        _check(allowed_quota.sufficient, "quota must be sufficient with one remaining")
+        await cancel_batch(db, user, allowed.id)
 
     print("batches check ok")
     return 0

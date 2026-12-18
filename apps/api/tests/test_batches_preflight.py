@@ -1,4 +1,5 @@
-from app.modules.batches.preflight import run_preflight
+from app.modules.batches.preflight import quota_shortfalls, run_preflight
+from app.modules.usage.schemas import QuotaMetric
 
 
 def _candidate(job_id: str, **overrides: object) -> dict:
@@ -52,3 +53,22 @@ def test_preflight_caps_at_default_and_hard_limits() -> None:
 
     small = run_preflight(candidates, limit=2)
     assert small["accepted"] == ["j0", "j1"]
+
+
+def _metric(limit: int | None, used: int) -> QuotaMetric:
+    remaining = None if limit is None else max(0, limit - used)
+    return QuotaMetric(limit=limit, used=used, remaining=remaining, period="monthly")
+
+
+def test_quota_shortfalls_reports_missing_capacity() -> None:
+    quotas = {
+        "monthly_generation_limit": _metric(5, 2),
+        "monthly_application_limit": _metric(None, 0),
+        "daily_batch_limit": _metric(1, 1),
+    }
+    assert quota_shortfalls(quotas, accepted=3) == {"daily_batch_limit": 1}
+    assert quota_shortfalls(quotas, accepted=4) == {
+        "monthly_generation_limit": 1,
+        "daily_batch_limit": 1,
+    }
+    assert quota_shortfalls(quotas, accepted=0) == {"daily_batch_limit": 1}

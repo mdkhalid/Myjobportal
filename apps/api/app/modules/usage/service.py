@@ -140,6 +140,74 @@ def _metric(
     )
 
 
+def _quota_metrics(
+    *,
+    limits: dict[str, int | None],
+    generations_used: int,
+    applications_used: int,
+    batches_today: int,
+    month_reset: datetime,
+    day_reset: datetime,
+    threshold: float,
+) -> dict[str, QuotaMetric]:
+    return {
+        "monthly_generation_limit": _metric(
+            limits["monthly_generation_limit"],
+            generations_used,
+            period="monthly",
+            reset_at=month_reset,
+            threshold=threshold,
+        ),
+        "monthly_application_limit": _metric(
+            limits["monthly_application_limit"],
+            applications_used,
+            period="monthly",
+            reset_at=month_reset,
+            threshold=threshold,
+        ),
+        "daily_batch_limit": _metric(
+            limits["daily_batch_limit"],
+            batches_today,
+            period="daily",
+            reset_at=day_reset,
+            threshold=threshold,
+        ),
+    }
+
+
+async def get_user_quotas(db: AsyncSession, user: User) -> dict[str, QuotaMetric]:
+    """Current quota metrics (same shape as ``GET /usage/me`` quotas)."""
+    uid = str(user.id)
+    now = _now()
+    month_start, month_reset = _month_bounds(now)
+    day_start, day_reset = _day_bounds(now)
+    limits = await resolve_limits(db, uid)
+    generations_used = await db.scalar(
+        select(func.count(Generation.id)).where(
+            Generation.user_id == uid, Generation.created_at >= month_start
+        )
+    )
+    applications_used = await db.scalar(
+        select(func.count(Application.id)).where(
+            Application.user_id == uid, Application.created_at >= month_start
+        )
+    )
+    batches_today = await db.scalar(
+        select(func.count(Batch.id)).where(
+            Batch.user_id == uid, Batch.created_at >= day_start
+        )
+    )
+    return _quota_metrics(
+        limits=limits,
+        generations_used=int(generations_used or 0),
+        applications_used=int(applications_used or 0),
+        batches_today=int(batches_today or 0),
+        month_reset=month_reset,
+        day_reset=day_reset,
+        threshold=get_settings().quota_warning_threshold,
+    )
+
+
 async def _period_totals(db: AsyncSession, user_id: str | None, start: datetime) -> UsageTotals:
     gen_stmt = select(
         func.count(Generation.id),
@@ -265,29 +333,15 @@ async def get_user_usage(db: AsyncSession, user: User) -> UsageMeOut:
         )
     )
 
-    quotas = {
-        "monthly_generation_limit": _metric(
-            limits["monthly_generation_limit"],
-            totals.generations,
-            period="monthly",
-            reset_at=month_reset,
-            threshold=threshold,
-        ),
-        "monthly_application_limit": _metric(
-            limits["monthly_application_limit"],
-            totals.applications,
-            period="monthly",
-            reset_at=month_reset,
-            threshold=threshold,
-        ),
-        "daily_batch_limit": _metric(
-            limits["daily_batch_limit"],
-            int(batches_today or 0),
-            period="daily",
-            reset_at=day_reset,
-            threshold=threshold,
-        ),
-    }
+    quotas = _quota_metrics(
+        limits=limits,
+        generations_used=totals.generations,
+        applications_used=totals.applications,
+        batches_today=int(batches_today or 0),
+        month_reset=month_reset,
+        day_reset=day_reset,
+        threshold=threshold,
+    )
 
     series_start, points, index = _buckets(now)
     gen_map = await _daily_map(db, Generation, Generation.cost_usd, uid, series_start)

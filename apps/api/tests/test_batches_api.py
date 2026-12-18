@@ -50,6 +50,16 @@ def test_batch_create_preflight_start_and_guards(client: TestClient) -> None:
     assert preflight["accepted"] == [job_id]
     reasons = {item["job_id"]: item["reason"] for item in preflight["exclusions"]}
     assert reasons == {job_id: "duplicate", bogus: "job_not_found"}
+    quota = preflight["quota"]
+    assert quota["accepted"] == 1
+    assert quota["sufficient"] is True
+    assert quota["shortfalls"] == {}
+    assert {
+        "monthly_generation_limit",
+        "monthly_application_limit",
+        "daily_batch_limit",
+    } <= set(quota["quotas"])
+    assert quota["quotas"]["monthly_generation_limit"]["limit"] == 200
     assert created["items"][0]["stage"] == "queued"
 
     started = client.post(f"/api/v1/batches/{created['id']}/start", headers=headers)

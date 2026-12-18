@@ -2,6 +2,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.modules.usage.schemas import QuotaMetric
+
 
 class BatchSelection(BaseModel):
     mode: str = "selected"
@@ -27,11 +29,19 @@ class ExclusionOut(BaseModel):
     reason: str
 
 
+class PreflightQuotaOut(BaseModel):
+    quotas: dict[str, QuotaMetric] = Field(default_factory=dict)
+    accepted: int = 0
+    sufficient: bool = True
+    shortfalls: dict[str, int] = Field(default_factory=dict)
+
+
 class PreflightOut(BaseModel):
     accepted: list[str]
     exclusions: list[ExclusionOut]
     total_requested: int
     estimated_cost_usd: float
+    quota: PreflightQuotaOut | None = None
 
 
 class BatchItemOut(BaseModel):

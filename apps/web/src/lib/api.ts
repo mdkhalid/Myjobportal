@@ -167,11 +167,19 @@ export interface BatchItemOut {
   finished_at: string | null;
 }
 
+export interface PreflightQuotaOut {
+  quotas: Record<string, QuotaMetric>;
+  accepted: number;
+  sufficient: boolean;
+  shortfalls: Record<string, number>;
+}
+
 export interface PreflightOut {
   accepted: string[];
   exclusions: Array<{ job_id: string; reason: string }>;
   total_requested: number;
   estimated_cost_usd: number;
+  quota?: PreflightQuotaOut | null;
 }
 
 export interface BatchOut {

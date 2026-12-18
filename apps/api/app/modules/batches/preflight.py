@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.modules.usage.schemas import QuotaMetric
+
 DEFAULT_BATCH_LIMIT = 25
 HARD_BATCH_CAP = 50
 
@@ -55,6 +57,28 @@ def run_preflight(candidates: list[dict[str, Any]], *, limit: int | None = None)
         "total_requested": len(candidates),
         "estimated_cost_usd": round(len(accepted) * ESTIMATED_COST_PER_ITEM_USD, 4),
     }
+
+
+def quota_shortfalls(quotas: dict[str, QuotaMetric], *, accepted: int) -> dict[str, int]:
+    """Quota required beyond remaining for a batch of ``accepted`` items."""
+    requirements = {
+        "monthly_generation_limit": accepted,
+        "monthly_application_limit": accepted,
+        "daily_batch_limit": 1,
+    }
+    shortfalls: dict[str, int] = {}
+    for key, required in requirements.items():
+        metric = quotas.get(key)
+        if metric is None or metric.limit is None:
+            continue
+        remaining = (
+            metric.remaining
+            if metric.remaining is not None
+            else max(0, metric.limit - metric.used)
+        )
+        if required > remaining:
+            shortfalls[key] = required - remaining
+    return shortfalls
 
 
 def batch_event(event_type: str, payload: dict[str, Any]) -> dict[str, Any]:

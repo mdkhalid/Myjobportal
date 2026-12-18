@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
-import { api, type ApplyAttemptOut, type BatchDetailOut, type BatchItemOut } from "../../lib/api";
+import {
+  api,
+  type ApplyAttemptOut,
+  type BatchDetailOut,
+  type BatchItemOut,
+  type QuotaMetric,
+} from "../../lib/api";
 
 function shortId(id: string): string {
   return id.length > 8 ? `${id.slice(0, 8)}…` : id;
@@ -291,6 +297,15 @@ function BatchDetail({ batchId }: { batchId: string }) {
             Accepted {batch.preflight.accepted.length} of {batch.preflight.total_requested} ·
             estimated cost ${batch.preflight.estimated_cost_usd.toFixed(2)}
           </p>
+          {batch.preflight.quota ? (
+            <p className="muted">
+              Remaining quota:{" "}
+              {quotaRemaining(batch.preflight.quota.quotas.monthly_generation_limit)} generations ·{" "}
+              {quotaRemaining(batch.preflight.quota.quotas.monthly_application_limit)} applications ·{" "}
+              {quotaRemaining(batch.preflight.quota.quotas.daily_batch_limit)} batches today ·{" "}
+              {batch.preflight.quota.sufficient ? "sufficient" : "insufficient"}
+            </p>
+          ) : null}
           {batch.preflight.exclusions.length ? (
             <ul>
               {batch.preflight.exclusions.map((ex, idx) => (
@@ -331,6 +346,11 @@ function BatchDetail({ batchId }: { batchId: string }) {
       </div>
     </section>
   );
+}
+
+function quotaRemaining(metric?: QuotaMetric): string {
+  if (!metric || metric.limit === null) return "unlimited";
+  return String(metric.remaining ?? Math.max(0, metric.limit - metric.used));
 }
 
 interface ItemCardProps {
