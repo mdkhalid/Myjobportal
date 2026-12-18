@@ -13,6 +13,7 @@ from app.modules.memory.export import (
     create_export_task,
     download_export,
     get_export_status,
+    purge_expired_exports,
     request_memory_export,
 )
 from app.modules.memory.service import create_answer, create_fact
@@ -121,6 +122,7 @@ async def main() -> int:
 
         # An expired export can no longer be downloaded.
         expired_payload = dict(payload)
+        file_key_before = expired_payload.get("file_key")
         expired_payload["expires_at"] = (
             datetime.now(timezone.utc) - timedelta(days=1)
         ).isoformat()
@@ -136,6 +138,26 @@ async def main() -> int:
             _check(False, "expired export download must fail")
         expired_status = await get_export_status(db, user, str(task.id))
         _check(expired_status["download_url"] is None, "expired export must hide download_url")
+
+        # Opportunistic purge (triggered by expired download) removes the object and clears key.
+        refreshed = await db.get(TaskRun, task.id)
+        assert refreshed is not None
+        payload_after = dict(refreshed.payload or {})
+        _check(payload_after.get("file_key") is None, "expired purge must clear file_key")
+        _check(payload_after.get("purged_at"), "expired purge must stamp purged_at")
+        _check(isinstance(file_key_before, str) and bool(file_key_before), "test needs file_key")
+        from app.integrations.storage import get_storage
+
+        try:
+            await get_storage().get(str(file_key_before))
+        except Exception:
+            pass
+        else:
+            _check(False, "expired export object must be deleted from storage")
+
+        # Retention sweep is idempotent and reports already-purged rows as clean.
+        sweep = await purge_expired_exports(db)
+        _check(sweep["purged"] == 0, f"second sweep should be idempotent, got {sweep}")
 
     print("memory export check ok")
     return 0

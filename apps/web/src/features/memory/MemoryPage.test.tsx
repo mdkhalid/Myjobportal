@@ -54,6 +54,7 @@ vi.mock("../../lib/api", () => ({
       ],
     })),
     confirmFact: vi.fn(async () => ({})),
+    updateFact: vi.fn(async () => ({})),
     deleteFact: vi.fn(async () => undefined),
     listAnswers: vi.fn(async () => ({
       items: [
@@ -150,5 +151,23 @@ describe("MemoryPage", () => {
     fireEvent.click(confirmButtons[0]);
 
     await waitFor(() => expect(api.confirmFact).toHaveBeenCalledWith("fact-1"));
+  });
+
+  it("edits a fact value in place", async () => {
+    const { api } = await import("../../lib/api");
+    renderPage();
+
+    expect(await screen.findByText(/contact\.email/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^edit$/i }));
+    const input = screen.getByLabelText(/edit value for contact\.email/i);
+    fireEvent.change(input, { target: { value: "ada.new@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+
+    await waitFor(() =>
+      expect(api.updateFact).toHaveBeenCalledWith("fact-1", {
+        value: "ada.new@example.com",
+        source: "user_edit",
+      }),
+    );
   });
 });

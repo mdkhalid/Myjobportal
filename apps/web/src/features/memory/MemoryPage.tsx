@@ -189,6 +189,8 @@ function FactsCard() {
   const queryClient = useQueryClient();
   const [kind, setKind] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftValue, setDraftValue] = useState("");
 
   const factsQuery = useQuery({
     queryKey: ["facts", kind],
@@ -201,11 +203,41 @@ function FactsCard() {
     onSuccess: async () => invalidate(),
     onError: (err) => setMessage(err instanceof Error ? err.message : "Confirm failed."),
   });
+  const updateMutation = useMutation({
+    mutationFn: ({ id, value }: { id: string; value: unknown }) =>
+      api.updateFact(id, { value, source: "user_edit" }),
+    onSuccess: async () => {
+      setEditingId(null);
+      setDraftValue("");
+      setMessage(null);
+      await invalidate();
+    },
+    onError: (err) => setMessage(err instanceof Error ? err.message : "Update failed."),
+  });
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.deleteFact(id),
     onSuccess: async () => invalidate(),
     onError: (err) => setMessage(err instanceof Error ? err.message : "Delete failed."),
   });
+
+  const startEdit = (fact: { id: string; value: unknown }) => {
+    setMessage(null);
+    setEditingId(fact.id);
+    setDraftValue(typeof fact.value === "string" ? fact.value : JSON.stringify(fact.value, null, 2));
+  };
+
+  const saveEdit = (fact: { id: string; value: unknown }) => {
+    let value: unknown = draftValue;
+    if (typeof fact.value !== "string") {
+      try {
+        value = JSON.parse(draftValue);
+      } catch {
+        setMessage("Value must be valid JSON for this fact.");
+        return;
+      }
+    }
+    updateMutation.mutate({ id: fact.id, value });
+  };
 
   return (
     <div className="card">
@@ -238,7 +270,20 @@ function FactsCard() {
               <span className="muted">
                 {fact.kind} · {fact.source} · v{fact.version}
               </span>
-              <p>{displayValue(fact.value)}</p>
+              {editingId === fact.id ? (
+                <label style={{ display: "block", marginTop: "0.5rem" }}>
+                  <span className="muted">Value{typeof fact.value === "string" ? "" : " (JSON)"}</span>
+                  <textarea
+                    aria-label={`Edit value for ${fact.fact_key}`}
+                    value={draftValue}
+                    onChange={(e) => setDraftValue(e.target.value)}
+                    rows={typeof fact.value === "string" ? 2 : 5}
+                    style={{ width: "100%", marginTop: "0.25rem" }}
+                  />
+                </label>
+              ) : (
+                <p>{displayValue(fact.value)}</p>
+              )}
             </div>
             <div className="actions left">
               {fact.confirmed_at ? (
@@ -251,6 +296,36 @@ function FactsCard() {
                   onClick={() => confirmMutation.mutate(fact.id)}
                 >
                   Confirm
+                </button>
+              )}
+              {editingId === fact.id ? (
+                <>
+                  <button
+                    type="button"
+                    className="button small"
+                    disabled={updateMutation.isPending}
+                    onClick={() => saveEdit(fact)}
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    onClick={() => {
+                      setEditingId(null);
+                      setDraftValue("");
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="button secondary small"
+                  onClick={() => startEdit(fact)}
+                >
+                  Edit
                 </button>
               )}
               <button

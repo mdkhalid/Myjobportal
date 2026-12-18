@@ -968,6 +968,11 @@ export const api = {
     apiFetch<{ items: FactOut[] }>(`/api/v1/memory/facts${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`),
   confirmFact: (id: string) =>
     apiFetch<FactOut>(`/api/v1/memory/facts/${id}/confirm`, { method: "POST" }),
+  updateFact: (id: string, payload: { value?: unknown; source?: string }) =>
+    apiFetch<FactOut>(`/api/v1/memory/facts/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
   deleteFact: (id: string) => apiFetch<void>(`/api/v1/memory/facts/${id}`, { method: "DELETE" }),
   listAnswers: (q?: string) =>
     apiFetch<{ items: AnswerOut[] }>(`/api/v1/memory/answers${q ? `?q=${encodeURIComponent(q)}` : ""}`),

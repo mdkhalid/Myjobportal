@@ -387,6 +387,8 @@ async def download_export(db: AsyncSession, user: User, task_id: str) -> tuple[b
             f"Export is {status}; the ZIP is available only after it succeeds.",
         )
     if _is_expired(task):
+        # Opportunistic cleanup keeps expired ZIPs from lingering past retention.
+        await purge_expired_exports(db, now=_now())
         raise ApiError(410, "EXPORT_EXPIRED", "This export download has expired.")
     file_key = _payload(task).get("file_key")
     if not isinstance(file_key, str) or not file_key:
@@ -396,3 +398,48 @@ async def download_export(db: AsyncSession, user: User, task_id: str) -> tuple[b
     except Exception as exc:
         raise ApiError(404, "NOT_FOUND", "Export file is no longer available.") from exc
     return data, EXPORT_FILE_NAME
+
+
+async def purge_expired_exports(
+    db: AsyncSession, *, now: datetime | None = None
+) -> dict[str, int]:
+    """Delete expired export ZIP objects and clear their storage keys.
+
+    The task row stays as the audit/status record; only the downloadable object
+    is removed after ``expires_at``.
+    """
+    moment = now or _now()
+    rows = list(
+        (
+            await db.scalars(
+                select(TaskRun).where(
+                    TaskRun.task_name == EXPORT_TASK_NAME,
+                    TaskRun.status == TaskStatus.succeeded,
+                )
+            )
+        ).all()
+    )
+    checked = 0
+    purged = 0
+    storage = get_storage()
+    for task in rows:
+        payload = _payload(task)
+        expires_at = _expires_at(task)
+        file_key = payload.get("file_key")
+        if expires_at is None or expires_at > moment:
+            continue
+        if not isinstance(file_key, str) or not file_key:
+            continue
+        checked += 1
+        try:
+            await storage.delete(file_key)
+        except Exception:
+            # Keep the key so a later sweep can retry; never fail the whole job.
+            continue
+        payload["file_key"] = None
+        payload["purged_at"] = moment.isoformat()
+        task.payload = payload
+        purged += 1
+    if purged:
+        await db.commit()
+    return {"checked": checked, "purged": purged}
