@@ -264,9 +264,15 @@ pnpm build
   generation/application/daily-batch capacity on the Batches page, and blocks
   creation with `402 QUOTA_EXCEEDED` when remaining quota cannot cover the
   accepted items.
+- [x] Admin source-config CRUD + per-source metrics (F-JOB-07/F-ADM-01):
+  `/admin/sources` gained `GET /{id}`, `POST`, full `PATCH`
+  (`name`/`type`/`enabled`/`config`), and `DELETE`, with validated config
+  (rate limits, timeout, canonical field mapping) and audited writes; source
+  readout adds health, expired/archived and 24h/7d job metrics, and the Admin
+  page source cards show metrics plus add/edit/delete controls.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
-  pilot ? seeded adapters stay unreviewed); hybrid/LLM recall, per-source
-  metrics/full source-config CRUD, and the RLS app-role switch remain
-  deferred.
+  pilot ? seeded adapters stay unreviewed); hybrid/LLM recall,
+  portal-vault encryption, preflight portal/consent lists, and the RLS
+  app-role switch remain deferred.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
