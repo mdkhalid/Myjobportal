@@ -41,6 +41,8 @@ class PreflightOut(BaseModel):
     exclusions: list[ExclusionOut]
     total_requested: int
     estimated_cost_usd: float
+    portals: list[str] = Field(default_factory=list)
+    consents_required: list[str] = Field(default_factory=list)
     quota: PreflightQuotaOut | None = None
 
 

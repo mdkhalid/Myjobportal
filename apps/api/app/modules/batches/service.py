@@ -29,6 +29,7 @@ from app.db.models import (
     GenStatus,
     Job,
     Match,
+    PortalAdapter,
     User,
 )
 from app.modules.agent.tools import get_master_resume_tool
@@ -44,6 +45,7 @@ from app.modules.batches.schemas import (
 )
 from app.modules.generation.service import request_generation
 from app.modules.notifications.service import publish_event
+from app.modules.portals.service import has_consent, normalize_domain
 from app.modules.usage.service import enforce_daily_batch_cap, get_user_quotas
 
 RUNNING_STAGES = {
@@ -129,6 +131,8 @@ def _detail_out(batch: Batch, *, preflight: PreflightOut | None = None) -> Batch
             ],
             total_requested=int(stored.get("total_requested", 0)),
             estimated_cost_usd=float(stored.get("estimated_cost_usd", 0.0)),
+            portals=[str(p) for p in stored.get("portals", [])],
+            consents_required=[str(c) for c in stored.get("consents_required", [])],
             quota=PreflightQuotaOut.model_validate(stored["quota"])
             if isinstance(stored.get("quota"), dict)
             else None,
@@ -190,6 +194,36 @@ def _candidate(job: Job | None, match: Match | None, applied: set[str]) -> dict[
     }
 
 
+async def _portal_preflight(
+    db: AsyncSession, user: User, jobs: list[Job]
+) -> tuple[list[str], list[str]]:
+    domains = sorted(
+        {domain for job in jobs if (domain := normalize_domain(job.apply_url or ""))}
+    )
+    if not domains:
+        return [], []
+    adapters = {
+        str(adapter.domain): adapter
+        for adapter in (
+            await db.scalars(
+                select(PortalAdapter).where(PortalAdapter.domain.in_(domains))
+            )
+        ).all()
+    }
+    consents_required: list[str] = []
+    for domain in domains:
+        adapter = adapters.get(domain)
+        if adapter is None or adapter.status != "active":
+            continue
+        portal_consent = await has_consent(
+            db, str(user.id), "portal_account", str(adapter.id)
+        )
+        apply_consent = await has_consent(db, str(user.id), "auto_apply", str(adapter.id))
+        if not (portal_consent and apply_consent):
+            consents_required.append(domain)
+    return domains, consents_required
+
+
 async def create_batch(db: AsyncSession, user: User, payload: BatchCreateRequest) -> BatchDetailOut:
     await enforce_daily_batch_cap(db, user)
     resume = await get_master_resume_tool(db, str(user.id), payload.resume_id)
@@ -222,6 +256,17 @@ async def create_batch(db: AsyncSession, user: User, payload: BatchCreateRequest
 
     preflight_data = run_preflight(candidates, limit=payload.options.limit)
     accepted: list[str] = preflight_data["accepted"]
+
+    accepted_jobs: list[Job] = []
+    if accepted:
+        jobs_by_id = {
+            str(job.id): job
+            for job in (
+                await db.scalars(select(Job).where(Job.id.in_(accepted)))
+            ).all()
+        }
+        accepted_jobs = [jobs_by_id[job_id] for job_id in accepted if job_id in jobs_by_id]
+    portals, consents_required = await _portal_preflight(db, user, accepted_jobs)
 
     quotas = await get_user_quotas(db, user)
     shortfalls = quota_shortfalls(quotas, accepted=len(accepted))
@@ -260,6 +305,8 @@ async def create_batch(db: AsyncSession, user: User, payload: BatchCreateRequest
         "exclusions": preflight_data["exclusions"],
         "total_requested": preflight_data["total_requested"],
         "estimated_cost_usd": preflight_data["estimated_cost_usd"],
+        "portals": portals,
+        "consents_required": consents_required,
         "quota": quota_readout.model_dump(),
     }
 
@@ -298,6 +345,8 @@ async def create_batch(db: AsyncSession, user: User, payload: BatchCreateRequest
         ],
         total_requested=int(preflight_data["total_requested"]),
         estimated_cost_usd=float(preflight_data["estimated_cost_usd"]),
+        portals=portals,
+        consents_required=consents_required,
         quota=quota_readout,
     )
     return _detail_out(created, preflight=preflight)

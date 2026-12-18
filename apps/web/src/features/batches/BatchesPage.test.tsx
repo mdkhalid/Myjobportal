@@ -26,6 +26,8 @@ const batchDetail = {
     exclusions: [{ job_id: "job-987654321", reason: "dismissed" }],
     total_requested: 2,
     estimated_cost_usd: 0,
+    portals: ["greenhouse.io"],
+    consents_required: ["greenhouse.io"],
   },
   items: [
     {

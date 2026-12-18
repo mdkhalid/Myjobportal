@@ -50,6 +50,9 @@ def test_batch_create_preflight_start_and_guards(client: TestClient) -> None:
     assert preflight["accepted"] == [job_id]
     reasons = {item["job_id"]: item["reason"] for item in preflight["exclusions"]}
     assert reasons == {job_id: "duplicate", bogus: "job_not_found"}
+    assert isinstance(preflight["portals"], list)
+    assert isinstance(preflight["consents_required"], list)
+    assert set(preflight["consents_required"]) <= set(preflight["portals"])
     quota = preflight["quota"]
     assert quota["accepted"] == 1
     assert quota["sufficient"] is True

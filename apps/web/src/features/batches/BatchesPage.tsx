@@ -306,6 +306,12 @@ function BatchDetail({ batchId }: { batchId: string }) {
               {batch.preflight.quota.sufficient ? "sufficient" : "insufficient"}
             </p>
           ) : null}
+          <p className="muted">
+            Portals: {(batch.preflight.portals ?? []).join(", ") || "none"}
+            {batch.preflight.consents_required?.length
+              ? ` · consent required: ${batch.preflight.consents_required.join(", ")}`
+              : " · no portal consent needed"}
+          </p>
           {batch.preflight.exclusions.length ? (
             <ul>
               {batch.preflight.exclusions.map((ex, idx) => (

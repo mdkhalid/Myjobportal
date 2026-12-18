@@ -29,6 +29,7 @@ from app.modules.batches.service import (
     retry_item,
     start_batch,
 )
+from app.modules.portals.service import ensure_seed_adapters, record_consent
 from app.modules.resumes.parser import parse_resume_text
 
 
@@ -96,8 +97,11 @@ async def main() -> int:
             )
             for label in ("ok1", "ok2", "expired", "dismissed", "applied")
         }
+        jobs["ok1"].apply_url = f"https://www.greenhouse.io/jobs/{suffix}-ok1/apply"
         db.add_all(jobs.values())
         db.add(UserProfile(user_id=user.id, skills=parsed.get("skills") or []))
+        adapters = await ensure_seed_adapters(db)
+        greenhouse = next(a for a in adapters if a.domain == "greenhouse.io")
         await db.flush()
 
         db.add_all(
@@ -167,6 +171,14 @@ async def main() -> int:
             <= set(quota.quotas),
             f"quota metrics missing: {list(quota.quotas)}",
         )
+        _check(
+            preflight.portals == ["example.com", "greenhouse.io"],
+            f"unexpected portals: {preflight.portals}",
+        )
+        _check(
+            preflight.consents_required == ["greenhouse.io"],
+            f"expected greenhouse consent required, got {preflight.consents_required}",
+        )
         fetched = await get_batch(db, user, created.id)
         _check(
             fetched.preflight is not None
@@ -174,6 +186,59 @@ async def main() -> int:
             and fetched.preflight.quota.accepted == 2,
             "preflight quota readout must persist on the batch snapshot",
         )
+        _check(
+            fetched.preflight.portals == ["example.com", "greenhouse.io"]
+            and fetched.preflight.consents_required == ["greenhouse.io"],
+            "preflight portal/consent readout must persist on the batch snapshot",
+        )
+
+        # Recording only one required consent still flags the portal; both clears it.
+        await record_consent(
+            db,
+            user,
+            scope="portal_account",
+            version="2026-01",
+            granted=True,
+            adapter_id=str(greenhouse.id),
+        )
+        partial = await create_batch(
+            db,
+            user,
+            BatchCreateRequest(
+                resume_id=str(resume.id),
+                selection=BatchSelection(mode="selected", job_ids=[str(jobs["ok1"].id)]),
+            ),
+        )
+        _check(
+            partial.preflight is not None
+            and partial.preflight.portals == ["greenhouse.io"]
+            and partial.preflight.consents_required == ["greenhouse.io"],
+            f"auto_apply consent should still be required: {partial.preflight}",
+        )
+        await cancel_batch(db, user, partial.id)
+
+        await record_consent(
+            db,
+            user,
+            scope="auto_apply",
+            version="2026-01",
+            granted=True,
+            adapter_id=str(greenhouse.id),
+        )
+        cleared = await create_batch(
+            db,
+            user,
+            BatchCreateRequest(
+                resume_id=str(resume.id),
+                selection=BatchSelection(mode="selected", job_ids=[str(jobs["ok1"].id)]),
+            ),
+        )
+        _check(
+            cleared.preflight is not None
+            and cleared.preflight.consents_required == [],
+            f"consents should be satisfied: {cleared.preflight}",
+        )
+        await cancel_batch(db, user, cleared.id)
         reasons = {e.job_id: e.reason for e in preflight.exclusions}
         _check(reasons[str(jobs["expired"].id)] == "job_expired", f"reasons: {reasons}")
         _check(reasons[str(jobs["applied"].id)] == "already_applied", f"reasons: {reasons}")

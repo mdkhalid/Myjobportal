@@ -179,6 +179,8 @@ export interface PreflightOut {
   exclusions: Array<{ job_id: string; reason: string }>;
   total_requested: number;
   estimated_cost_usd: number;
+  portals: string[];
+  consents_required: string[];
   quota?: PreflightQuotaOut | null;
 }
 
