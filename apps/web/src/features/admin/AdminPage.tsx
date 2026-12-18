@@ -2,9 +2,10 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAuth } from "../../app/AuthProvider";
-import { api } from "../../lib/api";
+import { api, type AdminSourceOut } from "../../lib/api";
 
 const ADAPTER_STATUSES = ["active", "degraded", "disabled"] as const;
+const SOURCE_TYPES = ["api", "rss", "ats", "manual"] as const;
 
 const CONSENT_SCOPES = ["", "portal_account", "auto_apply", "memory_learning", "data_processing"] as const;
 
@@ -39,14 +40,45 @@ export function AdminPage() {
   });
 
   const patchSourceMutation = useMutation({
-    mutationFn: (args: { id: string; enabled: boolean }) =>
-      api.patchAdminSource(args.id, { enabled: args.enabled }),
+    mutationFn: (args: {
+      id: string;
+      enabled?: boolean;
+      config?: Record<string, unknown>;
+    }) => api.patchAdminSource(args.id, { enabled: args.enabled, config: args.config }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["admin-sources"] });
       await queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
       setMessage(null);
     },
     onError: (err) => setMessage(err instanceof Error ? err.message : "Failed to update source."),
+  });
+
+  const createSourceMutation = useMutation({
+    mutationFn: (payload: {
+      name: string;
+      type: string;
+      config: Record<string, unknown>;
+    }) => api.createAdminSource(payload),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["admin-sources"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
+      setSourceName("");
+      setSourceRateLimit("");
+      setSourceMaxItems("");
+      setSourceMapping("");
+      setMessage(null);
+    },
+    onError: (err) => setMessage(err instanceof Error ? err.message : "Failed to create source."),
+  });
+
+  const deleteSourceMutation = useMutation({
+    mutationFn: (id: string) => api.deleteAdminSource(id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["admin-sources"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
+      setMessage("Source deleted.");
+    },
+    onError: (err) => setMessage(err instanceof Error ? err.message : "Failed to delete source."),
   });
 
   const syncSourceMutation = useMutation({
@@ -123,6 +155,11 @@ export function AdminPage() {
   const [bgMemory, setBgMemory] = useState<Awaited<ReturnType<typeof api.getBreakGlassMemory>> | null>(
     null,
   );
+  const [sourceName, setSourceName] = useState("");
+  const [sourceType, setSourceType] = useState<string>("api");
+  const [sourceRateLimit, setSourceRateLimit] = useState("");
+  const [sourceMaxItems, setSourceMaxItems] = useState("");
+  const [sourceMapping, setSourceMapping] = useState("");
 
   const consentsQuery = useQuery({
     queryKey: ["admin-consents", consentFilter],
@@ -591,45 +628,112 @@ export function AdminPage() {
 
           <h2>Job sources</h2>
           <p className="muted">
-            Source health and admin controls (F-JOB-07/F-ADM-01). Enable/disable ingestion sources and
+            Source health, per-source metrics, and config CRUD (F-JOB-07/F-ADM-01). Enable/disable
+            ingestion sources, edit rate limits and field mapping, create or delete sources, and
             trigger a manual sync.
           </p>
+          <div className="card">
+            <h3>Add source</h3>
+            <div className="form-grid">
+              <label>
+                Name
+                <input
+                  aria-label="New source name"
+                  value={sourceName}
+                  onChange={(e) => setSourceName(e.target.value)}
+                  placeholder="remotive"
+                />
+              </label>
+              <label>
+                Type
+                <select
+                  aria-label="New source type"
+                  value={sourceType}
+                  onChange={(e) => setSourceType(e.target.value)}
+                >
+                  {SOURCE_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Rate limit / min
+                <input
+                  aria-label="New source rate limit"
+                  type="number"
+                  min={1}
+                  max={600}
+                  value={sourceRateLimit}
+                  onChange={(e) => setSourceRateLimit(e.target.value)}
+                />
+              </label>
+              <label>
+                Max items / sync
+                <input
+                  aria-label="New source max items"
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={sourceMaxItems}
+                  onChange={(e) => setSourceMaxItems(e.target.value)}
+                />
+              </label>
+            </div>
+            <label>
+              Mapping (JSON, optional)
+              <input
+                aria-label="New source mapping"
+                value={sourceMapping}
+                onChange={(e) => setSourceMapping(e.target.value)}
+                placeholder='{"title": "position"}'
+              />
+            </label>
+            <button
+              type="button"
+              className="button small"
+              disabled={createSourceMutation.isPending || !sourceName.trim()}
+              onClick={() => {
+                try {
+                  const config = buildSourceConfig(
+                    sourceRateLimit,
+                    sourceMaxItems,
+                    "",
+                    sourceMapping,
+                  );
+                  createSourceMutation.mutate({
+                    name: sourceName.trim(),
+                    type: sourceType,
+                    config,
+                  });
+                } catch (err) {
+                  setMessage(err instanceof Error ? err.message : "Invalid source config.");
+                }
+              }}
+            >
+              Add source
+            </button>
+          </div>
           {sourcesQuery.isLoading ? <p className="muted">Loading sources?</p> : null}
           {sourcesQuery.isError ? <p className="error">Could not load sources.</p> : null}
           <div className="list">
             {sourcesQuery.data?.map((source) => (
-              <article key={source.id} className="card">
-                <div className="row between">
-                  <div>
-                    <h3>
-                      {source.name} <span className="muted">? {source.type}</span>
-                    </h3>
-                    <p className="muted">
-                      {source.enabled ? "enabled" : "disabled"} ? {source.active_job_count} active / {source.job_count} jobs
-                      {source.last_synced_at ? ` ? synced ${new Date(source.last_synced_at).toLocaleString()}` : " ? never synced"}
-                      {source.last_error ? ` ? error: ${source.last_error}` : ""}
-                    </p>
-                  </div>
-                  <div className="row">
-                    <button
-                      type="button"
-                      className="button secondary small"
-                      disabled={patchSourceMutation.isPending}
-                      onClick={() => patchSourceMutation.mutate({ id: source.id, enabled: !source.enabled })}
-                    >
-                      {source.enabled ? "Disable" : "Enable"}
-                    </button>
-                    <button
-                      type="button"
-                      className="button small"
-                      disabled={syncSourceMutation.isPending || !source.enabled}
-                      onClick={() => syncSourceMutation.mutate(source.id)}
-                    >
-                      Sync now
-                    </button>
-                  </div>
-                </div>
-              </article>
+              <SourceAdminCard
+                key={source.id}
+                source={source}
+                busy={
+                  patchSourceMutation.isPending ||
+                  syncSourceMutation.isPending ||
+                  deleteSourceMutation.isPending
+                }
+                onToggle={() =>
+                  patchSourceMutation.mutate({ id: source.id, enabled: !source.enabled })
+                }
+                onSync={() => syncSourceMutation.mutate(source.id)}
+                onDelete={() => deleteSourceMutation.mutate(source.id)}
+                onSaveConfig={(config) => patchSourceMutation.mutate({ id: source.id, config })}
+              />
             ))}
           </div>
           {sourcesQuery.data && sourcesQuery.data.length === 0 ? (
@@ -860,5 +964,219 @@ export function AdminPage() {
         </>
       )}
     </section>
+  );
+}
+
+function buildSourceConfig(
+  rateLimit: string,
+  maxItems: string,
+  timeout: string,
+  mappingText: string,
+): Record<string, unknown> {
+  const config: Record<string, unknown> = {};
+  const parseInteger = (label: string, raw: string): number | undefined => {
+    if (!raw.trim()) return undefined;
+    const value = Number(raw);
+    if (!Number.isInteger(value)) {
+      throw new Error(`${label} must be an integer.`);
+    }
+    return value;
+  };
+  const rate = parseInteger("Rate limit", rateLimit);
+  if (rate !== undefined) config.rate_limit_per_minute = rate;
+  const maxItemsValue = parseInteger("Max items", maxItems);
+  if (maxItemsValue !== undefined) config.max_items_per_sync = maxItemsValue;
+  const timeoutValue = parseInteger("Timeout", timeout);
+  if (timeoutValue !== undefined) config.request_timeout_seconds = timeoutValue;
+  if (mappingText.trim()) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(mappingText);
+    } catch {
+      throw new Error("Mapping must be valid JSON.");
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new Error("Mapping must be a JSON object.");
+    }
+    config.mapping = parsed;
+  }
+  return config;
+}
+
+interface SourceAdminCardProps {
+  source: AdminSourceOut;
+  busy: boolean;
+  onToggle: () => void;
+  onSync: () => void;
+  onDelete: () => void;
+  onSaveConfig: (config: Record<string, unknown>) => void;
+}
+
+function SourceAdminCard({
+  source,
+  busy,
+  onToggle,
+  onSync,
+  onDelete,
+  onSaveConfig,
+}: SourceAdminCardProps) {
+  const [editing, setEditing] = useState(false);
+  const [rateLimit, setRateLimit] = useState("");
+  const [maxItems, setMaxItems] = useState("");
+  const [requestTimeout, setRequestTimeout] = useState("");
+  const [mappingText, setMappingText] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const config = source.config ?? {};
+  const mapping = config.mapping;
+  const mappingCount =
+    typeof mapping === "object" && mapping !== null && !Array.isArray(mapping)
+      ? Object.keys(mapping).length
+      : 0;
+
+  const startEdit = () => {
+    setRateLimit(
+      config.rate_limit_per_minute != null ? String(config.rate_limit_per_minute) : "",
+    );
+    setMaxItems(config.max_items_per_sync != null ? String(config.max_items_per_sync) : "");
+    setRequestTimeout(
+      config.request_timeout_seconds != null ? String(config.request_timeout_seconds) : "",
+    );
+    setMappingText(mapping ? JSON.stringify(mapping) : "");
+    setFormError(null);
+    setEditing(true);
+  };
+
+  const saveConfig = () => {
+    try {
+      onSaveConfig(buildSourceConfig(rateLimit, maxItems, requestTimeout, mappingText));
+      setFormError(null);
+      setEditing(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Invalid source config.");
+    }
+  };
+
+  return (
+    <article className="card">
+      <div className="row between">
+        <div>
+          <h3>
+            {source.name} <span className="muted">· {source.type}</span>
+          </h3>
+          <p className="muted">
+            {source.enabled ? "enabled" : "disabled"} · {source.active_job_count} active /{" "}
+            {source.job_count} jobs · {source.expired_job_count} expired ·{" "}
+            {source.archived_job_count} archived · {source.jobs_last_24h} new/24h ·{" "}
+            {source.jobs_last_7d} new/7d
+            {source.last_synced_at
+              ? ` · synced ${new Date(source.last_synced_at).toLocaleString()}`
+              : " · never synced"}
+            {source.last_error ? ` · error: ${source.last_error}` : ""}
+          </p>
+        </div>
+        <span className="badge">{source.health}</span>
+      </div>
+      <p className="muted">
+        Config: rate limit{" "}
+        {typeof config.rate_limit_per_minute === "number"
+          ? config.rate_limit_per_minute
+          : "default"}
+        /min · max items{" "}
+        {typeof config.max_items_per_sync === "number"
+          ? config.max_items_per_sync
+          : "default"}
+        /sync · timeout{" "}
+        {typeof config.request_timeout_seconds === "number"
+          ? config.request_timeout_seconds
+          : "default"}
+        s · {mappingCount} mapping entries
+      </p>
+      <div className="row">
+        <button
+          type="button"
+          className="button secondary small"
+          disabled={busy}
+          onClick={onToggle}
+        >
+          {source.enabled ? "Disable" : "Enable"}
+        </button>
+        <button
+          type="button"
+          className="button small"
+          disabled={busy || !source.enabled}
+          onClick={onSync}
+        >
+          Sync now
+        </button>
+        <button
+          type="button"
+          className="button secondary small"
+          disabled={busy}
+          onClick={() => (editing ? setEditing(false) : startEdit())}
+        >
+          {editing ? "Cancel edit" : "Edit config"}
+        </button>
+        <button
+          type="button"
+          className="button secondary small"
+          disabled={busy}
+          onClick={onDelete}
+        >
+          Delete
+        </button>
+      </div>
+      {editing ? (
+        <div>
+          <div className="form-grid">
+            <label>
+              Rate limit / min
+              <input
+                aria-label={`${source.name} rate limit`}
+                type="number"
+                min={1}
+                max={600}
+                value={rateLimit}
+                onChange={(e) => setRateLimit(e.target.value)}
+              />
+            </label>
+            <label>
+              Max items / sync
+              <input
+                aria-label={`${source.name} max items`}
+                type="number"
+                min={1}
+                max={500}
+                value={maxItems}
+                onChange={(e) => setMaxItems(e.target.value)}
+              />
+            </label>
+            <label>
+              Timeout (s)
+              <input
+                aria-label={`${source.name} timeout`}
+                type="number"
+                min={1}
+                max={300}
+                value={requestTimeout}
+                onChange={(e) => setRequestTimeout(e.target.value)}
+              />
+            </label>
+          </div>
+          <label>
+            Mapping (JSON)
+            <input
+              aria-label={`${source.name} mapping`}
+              value={mappingText}
+              onChange={(e) => setMappingText(e.target.value)}
+              placeholder='{"title": "position"}'
+            />
+          </label>
+          {formError ? <p className="error">{formError}</p> : null}
+          <button type="button" className="button small" disabled={busy} onClick={saveConfig}>
+            Save config
+          </button>
+        </div>
+      ) : null}
+    </article>
   );
 }

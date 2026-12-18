@@ -10,6 +10,7 @@ from app.modules.admin.schemas import (
     AdminBatchOut,
     AdminConsentOut,
     AdminFeedbackSummaryOut,
+    AdminSourceCreate,
     AdminSourceOut,
     AdminSourcePatch,
     AuditLogOut,
@@ -19,10 +20,13 @@ from app.modules.admin.schemas import (
 )
 from app.modules.admin.service import (
     create_break_glass,
+    create_source,
+    delete_source,
     get_admin_agent_run,
     get_admin_batch,
     get_break_glass_memory,
     get_feedback_summary,
+    get_source,
     list_admin_agent_runs,
     list_admin_batches,
     list_admin_consents,
@@ -134,6 +138,33 @@ async def list_sources_endpoint(
     return await list_sources(db, current_user)
 
 
+@router.post("/sources", status_code=201, response_model=AdminSourceOut)
+async def create_source_endpoint(
+    payload: AdminSourceCreate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> AdminSourceOut:
+    return await create_source(
+        db,
+        current_user,
+        name=payload.name,
+        type=payload.type,
+        enabled=payload.enabled,
+        config=payload.config,
+        ip=_client_ip(request),
+    )
+
+
+@router.get("/sources/{source_id}", response_model=AdminSourceOut)
+async def get_source_endpoint(
+    source_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> AdminSourceOut:
+    return await get_source(db, current_user, source_id)
+
+
 @router.patch("/sources/{source_id}", response_model=AdminSourceOut)
 async def patch_source_endpoint(
     source_id: str,
@@ -146,10 +177,22 @@ async def patch_source_endpoint(
         db,
         current_user,
         source_id,
+        name=payload.name,
+        type=payload.type,
         enabled=payload.enabled,
         config=payload.config,
         ip=_client_ip(request),
     )
+
+
+@router.delete("/sources/{source_id}", status_code=204)
+async def delete_source_endpoint(
+    source_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> None:
+    await delete_source(db, current_user, source_id, ip=_client_ip(request))
 
 
 @router.post("/sources/{source_id}/sync")

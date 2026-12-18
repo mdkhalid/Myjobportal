@@ -316,10 +316,16 @@ export interface AdminSourceOut {
   name: string;
   type: string;
   enabled: boolean;
+  config: Record<string, unknown>;
+  health: string;
   last_synced_at: string | null;
   last_error: string | null;
   job_count: number;
   active_job_count: number;
+  expired_job_count: number;
+  archived_job_count: number;
+  jobs_last_24h: number;
+  jobs_last_7d: number;
   created_at: string | null;
 }
 
@@ -1001,11 +1007,32 @@ export const api = {
   clearUserQuota: (userId: string) =>
     apiFetch<void>(`/api/v1/admin/users/${userId}/quota`, { method: "DELETE" }),
   listAdminSources: () => apiFetch<AdminSourceOut[]>("/api/v1/admin/sources"),
-  patchAdminSource: (id: string, payload: { enabled?: boolean }) =>
+  createAdminSource: (payload: {
+    name: string;
+    type?: string;
+    enabled?: boolean;
+    config?: Record<string, unknown>;
+  }) =>
+    apiFetch<AdminSourceOut>("/api/v1/admin/sources", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getAdminSource: (id: string) => apiFetch<AdminSourceOut>(`/api/v1/admin/sources/${id}`),
+  patchAdminSource: (
+    id: string,
+    payload: {
+      name?: string;
+      type?: string;
+      enabled?: boolean;
+      config?: Record<string, unknown>;
+    },
+  ) =>
     apiFetch<AdminSourceOut>(`/api/v1/admin/sources/${id}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+  deleteAdminSource: (id: string) =>
+    apiFetch<void>(`/api/v1/admin/sources/${id}`, { method: "DELETE" }),
   syncAdminSource: (id: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/admin/sources/${id}/sync`, { method: "POST" }),
   getAdminFeedbackSummary: () =>

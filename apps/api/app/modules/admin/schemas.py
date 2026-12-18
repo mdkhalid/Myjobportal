@@ -120,14 +120,29 @@ class AdminSourceOut(BaseModel):
     name: str
     type: str
     enabled: bool
+    config: dict[str, Any] = {}
+    health: str = "never_synced"
     last_synced_at: str | None = None
     last_error: str | None = None
     job_count: int = 0
     active_job_count: int = 0
+    expired_job_count: int = 0
+    archived_job_count: int = 0
+    jobs_last_24h: int = 0
+    jobs_last_7d: int = 0
     created_at: str | None = None
 
 
+class AdminSourceCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    type: str = Field(default="api", max_length=32)
+    enabled: bool = True
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
 class AdminSourcePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    type: str | None = Field(default=None, max_length=32)
     enabled: bool | None = None
     config: dict[str, Any] | None = None
 

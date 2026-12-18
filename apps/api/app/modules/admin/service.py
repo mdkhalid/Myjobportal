@@ -14,11 +14,12 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -54,6 +55,11 @@ from app.modules.admin.schemas import (
     AuditLogOut,
     BreakGlassGrantOut,
     BreakGlassMemoryOut,
+)
+from app.modules.ingestion.config import (
+    SOURCE_NAME_PATTERN,
+    SOURCE_TYPES,
+    normalize_source_config,
 )
 from app.modules.memory.service import export_memory
 from app.modules.portals.service import require_admin
@@ -542,51 +548,167 @@ async def get_break_glass_memory(
 # ---------------------------------------------------------------------------
 
 
-def _source_out(
-    source: JobSource, *, job_count: int = 0, active_job_count: int = 0
-) -> AdminSourceOut:
+def _source_health(source: JobSource) -> str:
+    if not source.enabled:
+        return "disabled"
+    if source.last_error:
+        return "error"
+    if source.last_synced_at is None:
+        return "never_synced"
+    return "ok"
+
+
+def _source_out(source: JobSource, metrics: dict[str, int]) -> AdminSourceOut:
     return AdminSourceOut(
         id=str(source.id),
         name=source.name,
         type=source.type,
         enabled=bool(source.enabled),
+        config=dict(source.config or {}),
+        health=_source_health(source),
         last_synced_at=_iso(source.last_synced_at),
         last_error=source.last_error,
-        job_count=job_count,
-        active_job_count=active_job_count,
+        job_count=metrics.get("job_count", 0),
+        active_job_count=metrics.get("active_job_count", 0),
+        expired_job_count=metrics.get("expired_job_count", 0),
+        archived_job_count=metrics.get("archived_job_count", 0),
+        jobs_last_24h=metrics.get("jobs_last_24h", 0),
+        jobs_last_7d=metrics.get("jobs_last_7d", 0),
         created_at=_iso(source.created_at),
     )
+
+
+async def _sources_with_metrics(
+    db: AsyncSession, sources: list[JobSource]
+) -> list[AdminSourceOut]:
+    if not sources:
+        return []
+    now = _now()
+    cutoff_24h = now - timedelta(hours=24)
+    cutoff_7d = now - timedelta(days=7)
+    seen_at = func.coalesce(Job.first_seen_at, Job.created_at)
+    rows = (
+        await db.execute(
+            select(
+                Job.source_id,
+                func.count(Job.id),
+                func.sum(case((Job.status == JobStatus.active, 1), else_=0)),
+                func.sum(case((Job.status == JobStatus.expired, 1), else_=0)),
+                func.sum(case((Job.status == JobStatus.archived, 1), else_=0)),
+                func.sum(case((seen_at >= cutoff_24h, 1), else_=0)),
+                func.sum(case((seen_at >= cutoff_7d, 1), else_=0)),
+            )
+            .where(Job.source_id.is_not(None))
+            .group_by(Job.source_id)
+        )
+    ).all()
+    metrics_by_source: dict[str, dict[str, int]] = {}
+    for source_id, total, active, expired, archived, last_24h, last_7d in rows:
+        metrics_by_source[str(source_id)] = {
+            "job_count": int(total or 0),
+            "active_job_count": int(active or 0),
+            "expired_job_count": int(expired or 0),
+            "archived_job_count": int(archived or 0),
+            "jobs_last_24h": int(last_24h or 0),
+            "jobs_last_7d": int(last_7d or 0),
+        }
+    return [
+        _source_out(source, metrics_by_source.get(str(source.id), {})) for source in sources
+    ]
+
+
+async def _one_source_out(db: AsyncSession, source: JobSource) -> AdminSourceOut:
+    rows = await _sources_with_metrics(db, [source])
+    return rows[0]
+
+
+def _normalize_source_name(name: str) -> str:
+    cleaned = name.strip().lower()
+    if not re.fullmatch(SOURCE_NAME_PATTERN, cleaned):
+        raise ApiError(
+            422,
+            "VALIDATION_ERROR",
+            "Source name must be 1-64 lowercase letters, digits, '-' or '_'.",
+        )
+    return cleaned
+
+
+def _normalize_source_type(value: str) -> str:
+    cleaned = value.strip().lower()
+    if cleaned not in SOURCE_TYPES:
+        raise ApiError(
+            422,
+            "VALIDATION_ERROR",
+            f"Invalid source type: {value} (expected one of: {', '.join(sorted(SOURCE_TYPES))}).",
+        )
+    return cleaned
+
+
+async def _source_name_taken(
+    db: AsyncSession, name: str, *, exclude_id: str | None = None
+) -> bool:
+    stmt = select(JobSource.id).where(JobSource.name == name)
+    if exclude_id is not None:
+        stmt = stmt.where(JobSource.id != exclude_id)
+    return await db.scalar(stmt) is not None
 
 
 async def list_sources(db: AsyncSession, admin: User) -> list[AdminSourceOut]:
     require_admin(admin)
     rows = list((await db.scalars(select(JobSource).order_by(JobSource.created_at.asc()))).all())
-    if not rows:
-        return []
-    counts = dict(
-        (
-            await db.execute(
-                select(Job.source_id, func.count(Job.id)).group_by(Job.source_id)
-            )
-        ).all()
+    return await _sources_with_metrics(db, rows)
+
+
+async def get_source(db: AsyncSession, admin: User, source_id: str) -> AdminSourceOut:
+    require_admin(admin)
+    source = await db.get(JobSource, source_id)
+    if source is None:
+        raise ApiError(404, "NOT_FOUND", "Source not found.")
+    return await _one_source_out(db, source)
+
+
+async def create_source(
+    db: AsyncSession,
+    admin: User,
+    *,
+    name: str,
+    type: str = "api",
+    enabled: bool = True,
+    config: dict[str, Any] | None = None,
+    ip: str | None = None,
+) -> AdminSourceOut:
+    require_admin(admin)
+    clean_name = _normalize_source_name(name)
+    clean_type = _normalize_source_type(type)
+    clean_config = normalize_source_config(config or {})
+    if await _source_name_taken(db, clean_name):
+        raise ApiError(409, "SOURCE_EXISTS", f"Source '{clean_name}' already exists.")
+    source = JobSource(
+        id=str(uuid4()),
+        name=clean_name,
+        type=clean_type,
+        config=clean_config,
+        enabled=bool(enabled),
     )
-    active_counts = dict(
-        (
-            await db.execute(
-                select(Job.source_id, func.count(Job.id))
-                .where(Job.status == JobStatus.active)
-                .group_by(Job.source_id)
-            )
-        ).all()
+    db.add(source)
+    await db.flush()
+    await record_audit(
+        db,
+        actor_id=str(admin.id),
+        action="source.created",
+        entity="job_source",
+        entity_id=str(source.id),
+        metadata={
+            "name": source.name,
+            "type": source.type,
+            "enabled": bool(source.enabled),
+            "config": clean_config,
+        },
+        ip=ip,
     )
-    return [
-        _source_out(
-            s,
-            job_count=int(counts.get(s.id, 0) or 0),
-            active_job_count=int(active_counts.get(s.id, 0) or 0),
-        )
-        for s in rows
-    ]
+    await db.commit()
+    await db.refresh(source)
+    return await _one_source_out(db, source)
 
 
 async def patch_source(
@@ -594,6 +716,8 @@ async def patch_source(
     admin: User,
     source_id: str,
     *,
+    name: str | None = None,
+    type: str | None = None,
     enabled: bool | None = None,
     config: dict[str, Any] | None = None,
     ip: str | None = None,
@@ -602,23 +726,63 @@ async def patch_source(
     source = await db.get(JobSource, source_id)
     if source is None:
         raise ApiError(404, "NOT_FOUND", "Source not found.")
-    if enabled is not None:
+    changes: dict[str, Any] = {}
+    if name is not None:
+        clean_name = _normalize_source_name(name)
+        if clean_name != source.name:
+            if await _source_name_taken(db, clean_name, exclude_id=str(source.id)):
+                raise ApiError(409, "SOURCE_EXISTS", f"Source '{clean_name}' already exists.")
+            source.name = clean_name
+            changes["name"] = clean_name
+    if type is not None:
+        clean_type = _normalize_source_type(type)
+        if clean_type != source.type:
+            source.type = clean_type
+            changes["type"] = clean_type
+    if enabled is not None and bool(enabled) != bool(source.enabled):
         source.enabled = bool(enabled)
+        changes["enabled"] = source.enabled
     if config is not None:
-        source.config = dict(config)
-    await db.commit()
-    await db.refresh(source)
+        clean_config = normalize_source_config(config)
+        source.config = clean_config
+        changes["config"] = clean_config
+    await db.flush()
     await record_audit(
         db,
         actor_id=str(admin.id),
         action="source.updated",
         entity="job_source",
         entity_id=str(source.id),
-        metadata={"enabled": source.enabled},
+        metadata={
+            "enabled": source.enabled,
+            "changed": sorted(changes),
+            **{key: value for key, value in changes.items() if key != "changed"},
+        },
         ip=ip,
-        commit=True,
     )
-    return _source_out(source)
+    await db.commit()
+    await db.refresh(source)
+    return await _one_source_out(db, source)
+
+
+async def delete_source(
+    db: AsyncSession, admin: User, source_id: str, *, ip: str | None = None
+) -> None:
+    require_admin(admin)
+    source = await db.get(JobSource, source_id)
+    if source is None:
+        raise ApiError(404, "NOT_FOUND", "Source not found.")
+    await db.delete(source)
+    await record_audit(
+        db,
+        actor_id=str(admin.id),
+        action="source.deleted",
+        entity="job_source",
+        entity_id=source_id,
+        metadata={"name": source.name},
+        ip=ip,
+    )
+    await db.commit()
 
 
 async def trigger_source_sync(
