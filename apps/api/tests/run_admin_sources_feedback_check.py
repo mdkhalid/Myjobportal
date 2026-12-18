@@ -11,7 +11,12 @@ async def main() -> None:
     async with async_session_factory() as db:
         import uuid
         suf = uuid.uuid4().hex[:8]
-        admin = User(email=f"srcadmin-{suf}@example.com", password_hash="x", full_name="Admin", role=UserRole.admin)
+        admin = User(
+            email=f"srcadmin-{suf}@example.com",
+            password_hash="x",
+            full_name="Admin",
+            role=UserRole.admin,
+        )
         user = User(email=f"srcuser-{suf}@example.com", password_hash="x", full_name="User")
         source = JobSource(name=f"remotive-{suf}", type="api", config={}, enabled=True)
         db.add_all([admin, user, source])
@@ -33,8 +38,20 @@ async def main() -> None:
         db.add(job)
         await db.flush()
         db.add_all([
-            PreferenceSignal(user_id=user.id, job_id=job.id, action="saved", weight=0.6, features={"company": "Acme"}),
-            PreferenceSignal(user_id=user.id, job_id=job.id, action="dismissed", weight=-1.0, features={"company": "Globex"}),
+            PreferenceSignal(
+                user_id=user.id,
+                job_id=job.id,
+                action="saved",
+                weight=0.6,
+                features={"company": "Acme"},
+            ),
+            PreferenceSignal(
+                user_id=user.id,
+                job_id=job.id,
+                action="dismissed",
+                weight=-1.0,
+                features={"company": "Globex"},
+            ),
         ])
         await db.commit()
 
