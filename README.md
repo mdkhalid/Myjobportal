@@ -258,9 +258,15 @@ pnpm build
   `POST /api/v1/agent/clarifications/{id}/answer` confirm answers as
   `user_edit` facts, mirror profile-backed keys, and suppress resolved
   conflicts; Matches page clarification inbox + notification.
+- [x] Batch preflight quota readout (F-BATCH-02 leftover): `POST /batches`
+  preflight now includes `quota` (`quotas`, `accepted`, `sufficient`,
+  `shortfalls`) persisted on the batch snapshot, shows remaining
+  generation/application/daily-batch capacity on the Batches page, and blocks
+  creation with `402 QUOTA_EXCEEDED` when remaining quota cannot cover the
+  accepted items.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
   pilot ? seeded adapters stay unreviewed); hybrid/LLM recall, per-source
-  metrics/full source-config CRUD, preflight quota readout, and the RLS
-  app-role switch remain deferred.
+  metrics/full source-config CRUD, and the RLS app-role switch remain
+  deferred.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
