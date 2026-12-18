@@ -20,7 +20,7 @@ Three cooperating agents:
 
 ## 1a. Implementation status (2026-12-14)
 
-Landed: verified fact store + answer bank (§5, migrations `phase2_001/002`), bounded **deterministic** matching agent with evidence validation and audit trail (§3, `phase2_003`), batch generation with preflight/stage machine (§7 generation half, `phase2_004`), portal allowlist + consents + admin kill switch (§4.4/§4.5 groundwork, `phase2_005`), apply attempts with pre-submit checklist, dry-run deterministic filling, handoff, and evidence (§4.3/§4.7 groundwork, `phase2_006`), and preference learning from feedback (§5, `phase2_007`: per-user signals → bounded adjustments applied as a capped, cited score delta in both matching paths; toggle mirrors `memory_learning` consent; forget clears signals/weights).
+Landed: verified fact store + answer bank (§5, migrations `phase2_001/002`), bounded **deterministic** matching agent with evidence validation and audit trail (§3, `phase2_003`), batch generation with preflight/stage machine (§7 generation half, `phase2_004`), portal allowlist + consents + admin kill switch (§4.4/§4.5 groundwork, `phase2_005`), apply attempts with pre-submit checklist, dry-run deterministic filling, handoff, and evidence (§4.3/§4.7 groundwork, `phase2_006`), preference learning from feedback (§5, `phase2_007`: per-user signals → bounded adjustments applied as a capped, cited score delta in both matching paths; toggle mirrors `memory_learning` consent; forget clears signals/weights), and clarification requests (`phase2_014`, §3.1 `ask_user`): missing required matching facts or resume-vs-confirmed conflicts halt the run at `status = awaiting_user` with up to 5 persisted, deduped requests; answering creates a confirmed user-edit fact (and mirrors profile-backed keys) so the next run proceeds.
 
 Browser worker execution landed after that list was written: guarded Playwright driver (`app/integrations/browser/driver.py`, optional `browser` extra, `FEATURE_BROWSER_WORKER` default off) with egress allowlist (domain/subdomains + HTTPS + route guard on redirects/sub-resources), blocker detection parking at `awaiting_user`, screenshot + confirmation-hash evidence, and submitted-only-on-explicit-confirmation. Real runs additionally require a ToS-**reviewed** adapter.
 
@@ -93,7 +93,7 @@ flowchart TB
 | `get_master_resume()` | Current parsed master + version |
 | `score_candidates(job_ids)` | Deterministic scoring + eligible LLM rerank |
 | `save_matches(items)` | Persists scores/evidence; validates job IDs exist |
-| `ask_user(question)` | Creates a clarification request; halts the step |
+| `ask_user(question)` | Creates a clarification request; halts the step (implemented deterministically for missing required facts and conflicting facts: run status `awaiting_user`) |
 
 ### 3.2 Loop
 

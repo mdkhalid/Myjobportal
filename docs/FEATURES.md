@@ -583,7 +583,7 @@ Acceptance criteria
 - Feature flag wrapped if risky; rollback path documented.
 - Docs updated (API/LLD/FEATURES) and reviewed.
 
-## 12. Implementation status (2026-12-15)
+## 12. Implementation status (2026-12-18)
 
 Phase 0–1 features are implemented as recorded in the phase notes. Phase 2 backend slices landed this session; criteria above remain the target contract — statuses below call out partial/deferred parts honestly rather than ticking boxes.
 
@@ -599,7 +599,7 @@ Phase 0–1 features are implemented as recorded in the phase notes. Phase 2 bac
 | F-AGT-01 | Partial: bounded tool-only loop implemented with a **deterministic** planner; LLM tool-choice deferred behind the same tools |
 | F-AGT-02 | ✅ Implemented (exact-span + confirmed-fact validation; invalid → deterministic fallback) |
 | F-AGT-03 | Partial: run/step audit persisted, user-readable via `GET /agent/match-runs/{id}` and surfaced on the Matches page (recent runs + step/evidence view); admin inspection console deferred |
-| F-AGT-04 | ⬜ Not implemented (clarification requests) |
+| F-AGT-04 | ✅ Implemented (migration `phase2_014`): missing required matching facts (`preference.remote_pref`, `contact.country`, `preference.years_experience`) and resume-vs-confirmed fact conflicts create bounded (`≤5`/run), deduped `agent_clarifications` instead of assumptions; the agent records an `ask_user` step, sets the run `awaiting_user`, and saves no matches until the user answers. `GET /agent/clarifications?status=` + `POST /agent/clarifications/{id}/answer` validate answers, create confirmed `user_edit` facts, mirror profile-backed keys, and suppress re-asking resolved conflicts; Matches page clarification inbox; agent-clarification notification. Apply-field unknown handoff remains the separate `awaiting_user` handoff path |
 | F-GEN-09 | ✅ Generation-only batch implemented; apply-after-generate is the portal slice |
 | F-BATCH-01 | ✅ Implemented (selected/all snapshot; default 25, hard cap 50, `over_limit` reported) |
 | F-BATCH-02 | Partial: exclusions/portals/cost reported and budget ceiling enforced; monthly generation/application + daily batch caps now return `402 QUOTA_EXCEEDED` (F-GEN-08/F-BATCH-05, phase2_011); preflight quota-remaining readout in the create response is still deferred |

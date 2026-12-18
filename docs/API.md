@@ -6,7 +6,7 @@ Base URL: `/api/v1` · Content type: `application/json` (except uploads/SSE) · 
 >
 > | Area | Implemented shape | Deferred / differs from target |
 > |---|---|---|
-> | Matching agent | `POST /agent/match-runs` (201, synchronous deterministic run), `GET /agent/match-runs[/{id}]` (audit steps), `GET /matches/skill-gaps` | LLM planner/rerank and hybrid vector recall (deterministic loop behind the same tools) |
+> | Matching agent | `POST /agent/match-runs` (201, synchronous deterministic run; halts `awaiting_user` with clarification requests instead of guessing), `GET /agent/match-runs[/{id}]` (audit steps), `GET /agent/clarifications?status=`, `POST /agent/clarifications/{id}/answer`, `GET /matches/skill-gaps` | LLM planner/rerank and hybrid vector recall (deterministic loop behind the same tools) |
 > | Batches | `POST /batches` (201 draft + `preflight` + embedded `items`), `GET /batches[/{id}]`, `POST /{id}/start|resume` (200, runs inline), `pause` (draft/queued only), `cancel`, `POST /{id}/items/{item_id}/retry`, `GET /{id}/stream` (snapshot + `batch.*` events) | No `GET /{id}/items` (items are embedded); apply stages after `generated` not executed (no browser worker); execution is inline, not `202` background; estimated cost $0/item (deterministic local generation) |
 > | Apply & handoff | `POST /agent/apply/attempts` `{batch_id, item_id, dry_run}`, `GET /agent/apply/attempts/{id}`, `POST /batches/{id}/handoff/{item_id}` `{answers, consent_to_reuse_answers}`; browser evidence `{browser: {outcome, blocker, confirmation_hash, final_url, steps, screenshot_key}}` | Streaming live view not wired (handoff is API answers + `awaiting_user`); sensitive values are refused (`422`) instead of forwarded. Real runs need the browser worker configured (`FEATURE_BROWSER_WORKER` + optional `browser` extra), a ToS-**reviewed** adapter, and `auto_apply` consent — otherwise they park at `awaiting_user` (`browser_worker_not_configured`) or fail the checklist (`adapter_tos_not_reviewed`). Only explicit confirmations count as `submitted` |
 > | Portals & consent | `GET /portals` (bare list; `id`, nested `account.status`), `POST /portals/{id}/connect` (202, `live_view_url: null`), `GET /portals/accounts`, `DELETE /portals/{id}`, `POST/GET /consents`, admin `GET/PATCH /admin/portals` | Live view not wired; `create` mode does not yet require a distinct `auto_create_accounts` consent (account creation deferred); admin paths are `/admin/portals`, not `/admin/adapters` |
@@ -213,6 +213,23 @@ Body: `{ "resume_id": "...", "filters": {...}? }` → `202 { task_id }`. Debounc
 ### POST `/matches/{id}/feedback`
 Body: `{ "action": "viewed|saved|dismissed|applied", "reason": "optional" }` → `204`.
 Recorded as a preference-learning signal (see §11) when learning is enabled; the next match run applies the learned adjustment.
+
+### Agent matching runs & clarifications (F-AGT-04)
+`POST /agent/match-runs` runs the bounded deterministic matching agent. When required context facts are missing (`preference.remote_pref`, `contact.country`, `preference.years_experience`) or a parsed resume fact conflicts with a confirmed fact, the agent records an `ask_user` step, sets `run.status = "awaiting_user"`, and persists bounded clarification requests (max 5 per run) instead of guessing. No matches are saved while clarifications are pending. Rerunning the agent reuses pending requests and halts again; once all pending requests are answered, the next run proceeds to scoring and `save_matches`.
+
+- `GET /agent/clarifications?status=pending|answered|superseded&limit=50` → owned requests:
+```json
+{
+  "id": "...", "kind": "missing_fact | conflicting_fact", "fact_key": "preference.remote_pref",
+  "question": "What is your work-location preference?",
+  "context": {"fact_kind": "preference", "reason": "missing_required_fact", "input": "choice",
+              "options": [{"value": "remote", "label": "Remote"}], "profile_field": "remote_pref"},
+  "status": "pending", "answer": null, "answered_at": null, "run_id": "...",
+  "created_at": "...", "updated_at": "..."
+}
+```
+Conflicting facts add `resume_value` / `confirmed_value` to `context` and offer both values as options. A pending row whose condition was resolved another way is marked `superseded` on the next agent run; pending requests are deduped per `(user_id, fact_key)`.
+- `POST /agent/clarifications/{id}/answer` body `{ "answer": <value> }` → `200` answered row. The answer must match an offered option when options exist and is validated for profile-backed keys (`422 VALIDATION_ERROR`); it becomes a confirmed `user_edit` fact and mirrors the profile for `contact.country`, `contact.location`, `preference.remote_pref`, and `preference.years_experience`. `409 INVALID_STATE` if the request is not pending; `404` for another user's request.
 
 ## 7. Generations (tailored resume / cover letter)
 

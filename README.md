@@ -251,9 +251,16 @@ pnpm build
   (manual ingest trigger, audited, last_error recorded) and
   `GET /api/v1/admin/feedback/summary` (action totals, top saved/dismissed
   companies, recent signals) surfaced in the Admin console.
+- [x] Agent clarification requests (F-AGT-04, migration `phase2_014`):
+  missing required matching facts and resume-vs-confirmed conflicts halt the
+  matching agent at `awaiting_user` with bounded (`≤5`/run), deduped requests
+  instead of guesses; `GET /api/v1/agent/clarifications?status=` and
+  `POST /api/v1/agent/clarifications/{id}/answer` confirm answers as
+  `user_edit` facts, mirror profile-backed keys, and suppress resolved
+  conflicts; Matches page clarification inbox + notification.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
-  pilot ? seeded adapters stay unreviewed); hybrid/LLM recall, agent
-  clarification (F-AGT-04), per-source metrics/full source-config CRUD,
-  and the RLS app-role switch remain deferred.
+  pilot ? seeded adapters stay unreviewed); hybrid/LLM recall, per-source
+  metrics/full source-config CRUD, preflight quota readout, and the RLS
+  app-role switch remain deferred.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
