@@ -270,9 +270,15 @@ pnpm build
   (rate limits, timeout, canonical field mapping) and audited writes; source
   readout adds health, expired/archived and 24h/7d job metrics, and the Admin
   page source cards show metrics plus add/edit/delete controls.
+- [x] Portal vault envelope encryption + session reuse groundwork
+  (F-PORT-06, migration `phase2_015`): AES-256-GCM envelope vault
+  (`local_dev` provider, external providers fail closed), scope-bound
+  credential/session refs, `session_expires_at` TTL, worker-only
+  save/load hooks with attempt ownership checks, hourly expired-session
+  purge cron, and revoke vault deletion.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
   pilot ? seeded adapters stay unreviewed); hybrid/LLM recall,
-  portal-vault encryption, preflight portal/consent lists, and the RLS
-  app-role switch remain deferred.
+  Playwright session consumption, preflight portal/consent lists, and the
+  RLS app-role switch remain deferred.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

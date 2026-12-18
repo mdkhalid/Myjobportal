@@ -24,7 +24,7 @@ Landed: verified fact store + answer bank (§5, migrations `phase2_001/002`), bo
 
 Browser worker execution landed after that list was written: guarded Playwright driver (`app/integrations/browser/driver.py`, optional `browser` extra, `FEATURE_BROWSER_WORKER` default off) with egress allowlist (domain/subdomains + HTTPS + route guard on redirects/sub-resources), blocker detection parking at `awaiting_user`, screenshot + confirmation-hash evidence, and submitted-only-on-explicit-confirmation. Real runs additionally require a ToS-**reviewed** adapter.
 
-Deferred, in dependency order: per-adapter ToS/legal review (seeded adapters record `tos_review_status: not_recorded` — the human gate for any live pilot); streaming live view (handoff is still API answers + `awaiting_user`); session/vault encryption and reuse (driver currently runs credential-free); LLM planner/rerank and hybrid vector recall behind the existing tool contracts; Postgres RLS enablement; consented de-identified global preference aggregates (no cross-user learning ships today).
+Deferred, in dependency order: per-adapter ToS/legal review (seeded adapters record `tos_review_status: not_recorded` — the human gate for any live pilot); streaming live view (handoff is still API answers + `awaiting_user`); Playwright consumption of stored portal sessions and external KMS/vault providers (envelope vault + TTL/purge landed in `phase2_015`); LLM planner/rerank and hybrid vector recall behind the existing tool contracts; Postgres RLS enablement; consented de-identified global preference aggregates (no cross-user learning ships today).
 
 Rollout gates (§16): gate 1 (consent/audit before account creation) ✅; gate 2 (claim validator) ✅ Phase 1 (adversarial CI eval still to add); gate 3 (dry-run) ✅ deterministic filling (browser-fixture replay still to add); gates 4–6 (pilot allowlist) ⬜ not started.
 
@@ -181,6 +181,7 @@ class PortalAdapter(Protocol):
 - If passwords are needed: envelope-encrypted in a vault (KMS data key per record), never in Postgres plaintext, never logged, never sent to the LLM.
 - `portal_accounts` stores `credential_ref`/`session_ref` only; decryption happens inside the browser worker at use time.
 - User can revoke/delete a portal account at any time; revocation purges vault material and sessions.
+- **Implemented groundwork (F-PORT-06, migration `phase2_015`):** `app/integrations/vault` provides AES-256-GCM envelope encryption (fresh random DEK per secret, KEK-wrapped; `local_dev` provider, external providers fail closed); scope strings bind ciphertext to user/account/adapter. `portal_accounts.session_expires_at` tracks TTL (default 3600s) and the worker-only `load_portal_credential`/`load_portal_session` hooks verify attempt ownership and fail closed; expired sessions are purged on load and by the hourly ARQ `purge_portal_sessions_task`; revoke deletes vault blobs and clears refs. Playwright cookie/storage-state consumption of stored sessions and an external KMS/vault provider remain deferred.
 - Login failures lock the attempt; never retry blindly to avoid account lockout.
 
 ### 4.6 Human handoff
