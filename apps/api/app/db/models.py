@@ -1141,6 +1141,9 @@ class PortalAccount(Base):
     login_identifier: Mapped[str | None] = mapped_column(Text, nullable=True)
     credential_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
     session_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
+    session_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
     consented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -9,6 +9,7 @@ from app.core.config import get_settings
 from app.db.session import async_session_factory
 from app.modules.memory.export import run_memory_export_by_id
 from app.modules.notifications.service import send_match_digests
+from app.modules.portals.service import purge_expired_portal_sessions
 from app.modules.resumes.service import parse_resume_id
 from app.modules.saved_searches.service import evaluate_all_saved_searches
 
@@ -39,12 +40,19 @@ async def send_notification_digests_task(ctx: dict[str, Any]) -> dict[str, int]:
         return await send_match_digests(db)
 
 
+async def purge_portal_sessions_task(ctx: dict[str, Any]) -> dict[str, int]:
+    _ = ctx
+    async with async_session_factory() as db:
+        return await purge_expired_portal_sessions(db)
+
+
 class WorkerSettings:
     functions = [
         parse_resume_task,
         evaluate_saved_searches_task,
         export_memory_task,
         send_notification_digests_task,
+        purge_portal_sessions_task,
     ]
     cron_jobs = [
         cron(evaluate_saved_searches_task, minute={0, 30}, unique=True),
@@ -54,6 +62,7 @@ class WorkerSettings:
             minute={0},
             unique=True,
         ),
+        cron(purge_portal_sessions_task, minute={15}, unique=True),
     ]
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
     max_jobs = get_settings().worker_concurrency

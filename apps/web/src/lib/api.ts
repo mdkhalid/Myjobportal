@@ -223,6 +223,7 @@ export interface PortalAccountOut {
   status: string;
   login_identifier: string | null;
   has_credentials: boolean;
+  session_expires_at: string | null;
   last_used_at: string | null;
   consented_at: string | null;
 }

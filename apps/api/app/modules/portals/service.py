@@ -9,7 +9,7 @@ Disabling an adapter stops new attempts immediately (kill switch).
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -17,8 +17,10 @@ from uuid import uuid4
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.db.models import (
+    ApplyAttempt,
     Consent,
     ConsentScope,
     PortalAccount,
@@ -26,6 +28,7 @@ from app.db.models import (
     User,
     UserRole,
 )
+from app.integrations.vault import VaultError, VaultNotFoundError
 from app.modules.admin.audit import record_audit
 from app.modules.portals.schemas import (
     AdapterAdminOut,
@@ -34,6 +37,13 @@ from app.modules.portals.schemas import (
     PortalAccountOut,
     PortalAccountSummaryOut,
     PortalOut,
+)
+from app.modules.portals.vault_store import (
+    delete_vault_ref,
+    open_account_credential,
+    open_account_session,
+    seal_account_credential,
+    seal_account_session,
 )
 
 ADAPTER_STATUSES = {"active", "degraded", "disabled"}
@@ -327,9 +337,12 @@ async def revoke_portal(
     if account is None:
         raise ApiError(404, "NOT_FOUND", "Portal account not found.")
     account.status = "revoked"
-    # Revocation purges stored vault references and session material.
+    # Revocation purges stored vault material and references.
+    delete_vault_ref(account.credential_ref)
+    delete_vault_ref(account.session_ref)
     account.credential_ref = None
     account.session_ref = None
+    account.session_expires_at = None
     await record_consent(
         db,
         user,
@@ -343,6 +356,22 @@ async def revoke_portal(
     await db.commit()
 
 
+def _account_out(account: PortalAccount, adapter: PortalAdapter) -> PortalAccountOut:
+    return PortalAccountOut(
+        id=str(account.id),
+        adapter_id=str(account.adapter_id),
+        domain=adapter.domain,
+        status=account.status,
+        login_identifier=account.login_identifier,
+        has_credentials=bool(account.credential_ref or account.session_ref),
+        session_expires_at=(
+            account.session_expires_at.isoformat() if account.session_expires_at else None
+        ),
+        last_used_at=account.last_used_at.isoformat() if account.last_used_at else None,
+        consented_at=account.consented_at.isoformat() if account.consented_at else None,
+    )
+
+
 async def list_accounts(db: AsyncSession, user: User) -> list[PortalAccountOut]:
     rows = (
         await db.execute(
@@ -352,19 +381,218 @@ async def list_accounts(db: AsyncSession, user: User) -> list[PortalAccountOut]:
             .order_by(PortalAccount.updated_at.desc())
         )
     ).all()
-    return [
-        PortalAccountOut(
-            id=str(account.id),
-            adapter_id=str(account.adapter_id),
-            domain=adapter.domain,
-            status=account.status,
-            login_identifier=account.login_identifier,
-            has_credentials=bool(account.credential_ref or account.session_ref),
-            last_used_at=account.last_used_at.isoformat() if account.last_used_at else None,
-            consented_at=account.consented_at.isoformat() if account.consented_at else None,
+    return [_account_out(account, adapter) for account, adapter in rows]
+
+
+async def _owned_account(
+    db: AsyncSession, user: User, adapter_id: str
+) -> tuple[PortalAccount, PortalAdapter]:
+    adapter = await _adapter_by_id(db, adapter_id)
+    account = await db.scalar(
+        select(PortalAccount).where(
+            PortalAccount.user_id == user.id, PortalAccount.adapter_id == adapter.id
         )
-        for account, adapter in rows
-    ]
+    )
+    if account is None:
+        raise ApiError(404, "NOT_FOUND", "Portal account not found.")
+    return account, adapter
+
+
+async def _validate_attempt_scope(
+    db: AsyncSession, *, user_id: str, adapter_id: str, attempt_id: str | None
+) -> None:
+    if attempt_id is None:
+        return
+    attempt = await db.get(ApplyAttempt, attempt_id)
+    if attempt is None or str(attempt.user_id) != str(user_id):
+        raise ApiError(404, "NOT_FOUND", "Apply attempt not found.")
+    if attempt.adapter_id is not None and str(attempt.adapter_id) != str(adapter_id):
+        raise ApiError(
+            409, "INVALID_STATE", "Apply attempt is bound to a different portal adapter."
+        )
+
+
+async def save_portal_credential(
+    db: AsyncSession,
+    user: User,
+    adapter_id: str,
+    *,
+    credential: dict[str, Any],
+) -> PortalAccountOut:
+    """Worker-only: envelope-encrypt a portal credential and store its ref."""
+    account, adapter = await _owned_account(db, user, adapter_id)
+    if account.status == "revoked":
+        raise ApiError(409, "INVALID_STATE", "Revoked portal accounts cannot store credentials.")
+    try:
+        ref = seal_account_credential(account, credential)
+    except VaultError as exc:
+        raise ApiError(503, "VAULT_UNAVAILABLE", "Secret vault is unavailable.") from exc
+    old_ref = account.credential_ref
+    account.credential_ref = ref
+    if old_ref and old_ref != ref:
+        delete_vault_ref(old_ref)
+    await db.commit()
+    await db.refresh(account)
+    return _account_out(account, adapter)
+
+
+async def save_portal_session(
+    db: AsyncSession,
+    user: User,
+    adapter_id: str,
+    *,
+    session_data: dict[str, Any],
+    ttl_seconds: int | None = None,
+) -> PortalAccountOut:
+    """Worker-only: envelope-encrypt a logged-in browser session with a TTL."""
+    account, adapter = await _owned_account(db, user, adapter_id)
+    if account.status == "revoked":
+        raise ApiError(409, "INVALID_STATE", "Revoked portal accounts cannot store sessions.")
+    ttl = (
+        int(ttl_seconds)
+        if ttl_seconds is not None
+        else int(get_settings().portal_session_ttl_seconds)
+    )
+    if ttl <= 0:
+        raise ApiError(422, "VALIDATION_ERROR", "Session TTL must be positive.")
+    ttl = min(ttl, 7 * 86400)
+    expires_at = _now() + timedelta(seconds=ttl)
+    try:
+        ref = seal_account_session(account, session_data, expires_at=expires_at)
+    except VaultError as exc:
+        raise ApiError(503, "VAULT_UNAVAILABLE", "Secret vault is unavailable.") from exc
+    old_ref = account.session_ref
+    account.session_ref = ref
+    account.session_expires_at = expires_at
+    account.status = "active"
+    if old_ref and old_ref != ref:
+        delete_vault_ref(old_ref)
+    await db.commit()
+    await db.refresh(account)
+    return _account_out(account, adapter)
+
+
+async def load_portal_credential(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    adapter_id: str,
+    attempt_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Worker-only: decrypt a credential for one attempt (fail closed)."""
+    await _validate_attempt_scope(
+        db, user_id=user_id, adapter_id=adapter_id, attempt_id=attempt_id
+    )
+    account = await db.scalar(
+        select(PortalAccount).where(
+            PortalAccount.user_id == user_id, PortalAccount.adapter_id == adapter_id
+        )
+    )
+    if (
+        account is None
+        or account.status in ("revoked", "locked")
+        or not account.credential_ref
+    ):
+        return None
+    try:
+        credential = open_account_credential(account)
+    except VaultNotFoundError:
+        account.credential_ref = None
+        await db.commit()
+        return None
+    except VaultError as exc:
+        raise ApiError(
+            503, "VAULT_UNAVAILABLE", "Stored portal credential could not be decrypted."
+        ) from exc
+    account.last_used_at = _now()
+    await db.commit()
+    return credential
+
+
+async def load_portal_session(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    adapter_id: str,
+    attempt_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Worker-only: decrypt a non-expired session for one attempt."""
+    await _validate_attempt_scope(
+        db, user_id=user_id, adapter_id=adapter_id, attempt_id=attempt_id
+    )
+    account = await db.scalar(
+        select(PortalAccount).where(
+            PortalAccount.user_id == user_id, PortalAccount.adapter_id == adapter_id
+        )
+    )
+    if account is None or account.status in ("revoked", "locked") or not account.session_ref:
+        return None
+    now = _now()
+    expiry = account.session_expires_at
+    if expiry is not None and expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    if expiry is None or expiry <= now:
+        delete_vault_ref(account.session_ref)
+        account.session_ref = None
+        account.session_expires_at = None
+        if account.status == "active":
+            account.status = "needs_login"
+        await db.commit()
+        return None
+    try:
+        session = open_account_session(account)
+    except VaultNotFoundError:
+        account.session_ref = None
+        account.session_expires_at = None
+        if account.status == "active":
+            account.status = "needs_login"
+        await db.commit()
+        return None
+    except VaultError as exc:
+        if exc.reason == "vault_expired":
+            delete_vault_ref(account.session_ref)
+            account.session_ref = None
+            account.session_expires_at = None
+            if account.status == "active":
+                account.status = "needs_login"
+            await db.commit()
+            return None
+        raise ApiError(
+            503, "VAULT_UNAVAILABLE", "Stored portal session could not be decrypted."
+        ) from exc
+    account.last_used_at = now
+    await db.commit()
+    return session
+
+
+async def purge_expired_portal_sessions(
+    db: AsyncSession, *, now: datetime | None = None
+) -> dict[str, int]:
+    """Purge expired session vault material and clear their refs."""
+    moment = now or _now()
+    rows = list(
+        (
+            await db.scalars(
+                select(PortalAccount).where(PortalAccount.session_ref.is_not(None))
+            )
+        ).all()
+    )
+    purged = 0
+    for account in rows:
+        expiry = account.session_expires_at
+        if expiry is not None and expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        if expiry is not None and expiry > moment:
+            continue
+        delete_vault_ref(account.session_ref)
+        account.session_ref = None
+        account.session_expires_at = None
+        if account.status == "active":
+            account.status = "needs_login"
+        purged += 1
+    if purged:
+        await db.commit()
+    return {"checked": len(rows), "purged": purged}
 
 
 async def list_adapters_admin(db: AsyncSession, admin: User) -> list[AdapterAdminOut]:

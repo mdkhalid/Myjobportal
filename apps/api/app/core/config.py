@@ -67,6 +67,14 @@ class Settings(BaseSettings):
     smtp_use_ssl: bool = False
     notification_digest_hour_utc: int = 8
 
+    # Secrets vault + portal session reuse (F-PORT-06 / F-PLAT-08).
+    # local_dev is the only wired provider; aws_kms/vault providers fail closed.
+    vault_provider: str = "local_dev"
+    vault_key_id: str = "local-dev-v1"
+    vault_local_key: str = ""
+    vault_data_dir: str = ""
+    portal_session_ttl_seconds: int = 3600
+
 
 @lru_cache
 def get_settings() -> Settings:

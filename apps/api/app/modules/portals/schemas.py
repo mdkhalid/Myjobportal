@@ -24,6 +24,7 @@ class PortalAccountOut(BaseModel):
     status: str
     login_identifier: str | None = None
     has_credentials: bool = False
+    session_expires_at: str | None = None
     last_used_at: str | None = None
     consented_at: str | None = None
 

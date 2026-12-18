@@ -260,6 +260,9 @@ export function PortalsPage() {
                 {account.domain} — <span className="badge">{account.status}</span>
                 {account.login_identifier ? ` · ${account.login_identifier}` : ""}
                 {account.has_credentials ? " · vault reference stored" : " · no credentials stored"}
+                {account.session_expires_at
+                  ? ` · session expires ${new Date(account.session_expires_at).toLocaleString()}`
+                  : ""}
               </li>
             ))}
           </ul>
