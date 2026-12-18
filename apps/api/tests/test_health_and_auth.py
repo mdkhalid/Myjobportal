@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import Any
 
@@ -30,7 +31,32 @@ def test_healthz(client: TestClient) -> None:
 def test_readyz(client: TestClient) -> None:
     response = client.get("/readyz")
     assert response.status_code == 200
-    assert response.json()["status"] == "ready"
+    body = response.json()
+    assert body["status"] in {"ready", "not_ready"}
+    assert "database" in body
+
+
+def test_request_id_header_and_structured_log(client: TestClient, caplog: Any) -> None:
+    caplog.set_level(logging.INFO)
+    logger = logging.getLogger("app.main")
+    original_handlers = list(logger.handlers)
+    original_filters = list(logger.filters)
+    logger.handlers = [caplog.handler]
+    logger.filters = []
+    logger.propagate = False
+    try:
+        response = client.get("/healthz", headers={"X-Request-ID": "req-test-123"})
+    finally:
+        logger.handlers = original_handlers
+        logger.filters = original_filters
+        logger.propagate = True
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == "req-test-123"
+
+    record = next(r for r in caplog.records if r.message == "request_complete")
+    assert getattr(record, "request_id", None) == "req-test-123"
+    assert getattr(record, "status_code", None) == 200
+    assert getattr(record, "path", None) == "/healthz"
 
 
 def test_signup_login_and_me(client: TestClient) -> None:

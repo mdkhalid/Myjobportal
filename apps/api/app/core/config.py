@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     env: str = "dev"
     api_base_url: str = "http://localhost:8000"
     frontend_origin: str = "http://localhost:5173"
+    log_level: str = "INFO"
+    sentry_dsn: str = ""
+    sentry_traces_sample_rate: float = 0.0
 
     secret_key: str = "change-me-in-production"
     access_token_ttl: int = 900

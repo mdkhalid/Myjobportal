@@ -70,7 +70,7 @@ pnpm build
 - FastAPI with health/readiness, structured errors, auth (signup/login/refresh/logout), `/users/me`
 - React shell with Router, TanStack Query, login/signup pages
 - Docker Compose: Postgres+pgvector, Redis, MinIO (behind the `storage` profile), Mailpit
-- Pre-commit hooks, structured request logging, observability stubs
+- Pre-commit hooks, structured JSON request/error logging (`X-Request-ID` propagation), DB-checked `/readyz`, and optional Sentry capture (`SENTRY_DSN`)
 - Additive note: Phase 0 used an in-memory auth store; Postgres persistence, Alembic
   migrations, email-verification tokens, and password-reset tokens landed in the
   Phase 1 foundation step. Host-side Postgres uses port 15432 to avoid colliding

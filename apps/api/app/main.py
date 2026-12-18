@@ -1,3 +1,4 @@
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -8,7 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.core.errors import ApiError, api_error_handler
-from app.core.logging import configure_logging, get_logger
+from app.core.logging import configure_logging, get_logger, request_id_ctx
+from app.core.observability import capture_exception, init_observability
 from app.modules.admin.router import router as admin_router
 from app.modules.agent.router import router as agent_router
 from app.modules.applications.router import router as applications_router
@@ -41,7 +43,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    configure_logging()
+    configure_logging(settings.log_level)
+    init_observability(settings)
     app = FastAPI(title="MyJobPortal API", version="0.1.0", lifespan=lifespan)
 
     app.add_middleware(
@@ -57,15 +60,26 @@ def create_app() -> FastAPI:
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        request.state.request_id = str(uuid4())
+        request_id = request.headers.get("X-Request-ID") or str(uuid4())
+        request.state.request_id = request_id
+        token = request_id_ctx.set(request_id)
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+        finally:
+            request_id_ctx.reset(token)
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
+        response.headers["X-Request-ID"] = request_id
         logger.info(
-            "request method=%s path=%s id=%s",
-            request.method,
-            request.url.path,
-            request.state.request_id,
+            "request_complete",
+            extra={
+                "request_id": request_id,
+                "method": request.method,
+                "path": request.url.path,
+                "status_code": response.status_code,
+                "duration_ms": duration_ms,
+            },
         )
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = request.state.request_id
         return response
 
     app.add_exception_handler(ApiError, api_error_handler)
@@ -75,8 +89,19 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     @app.get("/readyz")
-    def readyz() -> dict[str, Any]:
-        return {"status": "ready"}
+    async def readyz() -> dict[str, Any]:
+        from sqlalchemy import text
+
+        from app.db.session import async_session_factory
+
+        try:
+            async with async_session_factory() as session:
+                await session.execute(text("SELECT 1"))
+        except Exception as exc:
+            logger.exception("readyz_failed")
+            capture_exception(exc)
+            return {"status": "not_ready", "database": "error"}
+        return {"status": "ready", "database": "ok"}
 
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
