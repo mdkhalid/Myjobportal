@@ -62,7 +62,13 @@ from app.modules.portals.adapters import (
     canonical_fields_from_facts,
     missing_required,
 )
-from app.modules.portals.service import has_consent, normalize_domain, require_enabled_adapter
+from app.modules.portals.service import (
+    has_consent,
+    load_portal_session,
+    normalize_domain,
+    require_enabled_adapter,
+    save_portal_session,
+)
 
 SENSITIVE_FIELD_HINTS = ("otp", "password", "passwd", "captcha", "secret", "token")
 SUBMITTED_APP_STATUSES = {"submitted", "interview", "offer"}
@@ -329,9 +335,65 @@ async def _fill_and_stage(
         assert job is not None
         domain = str(evidence.get("domain") or normalize_domain(job.apply_url))
         result: DriverResult | None = None
+        storage_state: dict[str, Any] | None = None
+        adapter_id = str(attempt.adapter_id) if attempt.adapter_id else None
+        attempt_id = str(attempt.id)
+        batch_id = str(batch.id)
+        item_id = str(item.id)
+        if adapter_id:
+            try:
+                storage_state = await load_portal_session(
+                    db,
+                    user_id=str(user.id),
+                    adapter_id=adapter_id,
+                    attempt_id=attempt_id,
+                )
+            except ApiError as exc:
+                # Vault/session failures must fail closed (never fake submit).
+                attempt.stage = ApplyStage.awaiting_user
+                attempt.error = "portal_session_unavailable"
+                evidence["submission_blocked"] = "portal_session_unavailable"
+                evidence["vault_error"] = exc.code
+                evidence["submitted"] = False
+                item.stage = ApplyStage.awaiting_user
+                item.message = "Stored portal session could not be loaded; submission blocked"
+                attempt.evidence = dict(evidence)
+                _recount(batch)
+                await db.commit()
+                await _publish(
+                    str(user.id),
+                    "batch.item_progress",
+                    {
+                        "batch_id": batch_id,
+                        "item_id": item_id,
+                        "job_id": str(item.job_id),
+                        "stage": _stage_value(item.stage),
+                        "message": item.message or "",
+                    },
+                )
+                return
+            # load_portal_session commits (last_used_at/purge); refresh expired ORM state.
+            refreshed_attempt = await db.get(ApplyAttempt, attempt_id)
+            if refreshed_attempt is not None:
+                attempt = refreshed_attempt
+                evidence = _evidence(attempt)
+            refreshed_batch = await db.get(Batch, batch_id)
+            if refreshed_batch is not None:
+                batch = refreshed_batch
+            refreshed_item = await db.get(BatchItem, item_id)
+            if refreshed_item is not None:
+                item = refreshed_item
+            refreshed_job = await db.get(Job, str(item.job_id))
+            if refreshed_job is not None:
+                job = refreshed_job
+        evidence["session_reused"] = bool(storage_state)
         try:
             result = await driver.run_apply(
-                url=job.apply_url, domain=domain, fields=fields, submit=True
+                url=job.apply_url,
+                domain=domain,
+                fields=fields,
+                submit=True,
+                storage_state=storage_state,
             )
         except BrowserUnavailableError:
             attempt.stage = ApplyStage.awaiting_user
@@ -359,7 +421,45 @@ async def _fill_and_stage(
                 "steps": list(result.steps),
                 "filled_fields": list(result.filled_fields),
                 "screenshot_key": screenshot_key,
+                "session_reused": bool(storage_state),
             }
+            # Persist refreshed session state (cookies/storage) through the vault.
+            if adapter_id and isinstance(result.storage_state, dict):
+                try:
+                    await save_portal_session(
+                        db,
+                        user,
+                        adapter_id,
+                        session_data=result.storage_state,
+                    )
+                    session_saved = True
+                except ApiError:
+                    # Never fail a confirmed submission because session capture failed.
+                    session_saved = False
+                # save_portal_session commits; refresh ORM objects before continuing.
+                refreshed_attempt = await db.get(ApplyAttempt, attempt_id)
+                if refreshed_attempt is not None:
+                    attempt = refreshed_attempt
+                    evidence = _evidence(attempt)
+                refreshed_batch = await db.get(Batch, batch_id)
+                if refreshed_batch is not None:
+                    batch = refreshed_batch
+                refreshed_item = await db.get(BatchItem, item_id)
+                if refreshed_item is not None:
+                    item = refreshed_item
+                evidence["session_saved"] = session_saved
+                # restore browser evidence fields on the refreshed evidence dict
+                evidence["browser"] = {
+                    "outcome": result.outcome,
+                    "reason": result.reason,
+                    "blocker": result.blocker,
+                    "confirmation_hash": result.confirmation_hash,
+                    "final_url": result.final_url,
+                    "steps": list(result.steps),
+                    "filled_fields": list(result.filled_fields),
+                    "screenshot_key": screenshot_key,
+                    "session_reused": bool(storage_state),
+                }
             if screenshot_key:
                 attempt.browser_ref = screenshot_key
             if result.outcome == "submitted":

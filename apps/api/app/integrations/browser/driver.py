@@ -78,6 +78,9 @@ class DriverResult:
     screenshot: bytes | None = None
     steps: tuple[str, ...] = ()
     filled_fields: tuple[str, ...] = ()
+    # Playwright storage_state captured after the run (cookies/origins). This is
+    # sensitive session material and must only be persisted via the vault.
+    storage_state: dict[str, Any] | None = None
 
 
 @dataclass
@@ -308,6 +311,7 @@ class BrowserDriver(Protocol):
         domain: str,
         fields: dict[str, dict[str, Any]],
         submit: bool,
+        storage_state: dict[str, Any] | None = None,
     ) -> DriverResult: ...
 
 
@@ -361,6 +365,24 @@ class _PlaywrightPage:
             pass
 
 
+def _normalize_storage_state(storage_state: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Accept a Playwright storage_state dict; reject malformed shapes."""
+    if storage_state is None:
+        return None
+    if not isinstance(storage_state, dict):
+        return None
+    # Playwright accepts {"cookies": [...], "origins": [...]}.
+    cookies = storage_state.get("cookies")
+    origins = storage_state.get("origins")
+    if cookies is None and origins is None:
+        return None
+    if cookies is not None and not isinstance(cookies, list):
+        return None
+    if origins is not None and not isinstance(origins, list):
+        return None
+    return storage_state
+
+
 class PlaywrightBrowserDriver:
     """Real browser driver; requires the optional ``browser`` extra."""
 
@@ -374,6 +396,7 @@ class PlaywrightBrowserDriver:
         domain: str,
         fields: dict[str, dict[str, Any]],
         submit: bool,
+        storage_state: dict[str, Any] | None = None,
     ) -> DriverResult:
         assert_url_allowed(url, domain)
         try:
@@ -383,10 +406,15 @@ class PlaywrightBrowserDriver:
                 "playwright is not installed (install the `browser` extra)"
             ) from exc
 
+        normalized_state = _normalize_storage_state(storage_state)
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch(headless=True)
+            context = None
             try:
-                context = await browser.new_context(timeout=self._timeout_ms)
+                context_kwargs: dict[str, Any] = {"timeout": self._timeout_ms}
+                if normalized_state is not None:
+                    context_kwargs["storage_state"] = normalized_state
+                context = await browser.new_context(**context_kwargs)
 
                 async def _route_guard(route: Any) -> None:
                     if url_allowed(route.request.url, domain):
@@ -396,10 +424,33 @@ class PlaywrightBrowserDriver:
 
                 await context.route("**/*", _route_guard)
                 page = await context.new_page()
-                return await execute_apply(
+                result = await execute_apply(
                     _PlaywrightPage(page), url=url, domain=domain, fields=fields, submit=submit
                 )
+                captured_state: dict[str, Any] | None = None
+                try:
+                    state = await context.storage_state()
+                    if isinstance(state, dict):
+                        captured_state = state
+                except Exception:
+                    captured_state = None
+                return DriverResult(
+                    outcome=result.outcome,
+                    reason=result.reason,
+                    blocker=result.blocker,
+                    confirmation_hash=result.confirmation_hash,
+                    final_url=result.final_url,
+                    screenshot=result.screenshot,
+                    steps=result.steps,
+                    filled_fields=result.filled_fields,
+                    storage_state=captured_state,
+                )
             finally:
+                if context is not None:
+                    try:
+                        await context.close()
+                    except Exception:
+                        pass
                 await browser.close()
 
 

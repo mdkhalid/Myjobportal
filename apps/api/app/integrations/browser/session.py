@@ -125,7 +125,11 @@ class SessionBrowserDriver:
         domain: str,
         fields: dict[str, dict[str, Any]],
         submit: bool,
+        storage_state: dict[str, Any] | None = None,
     ) -> DriverResult:
+        # Live-view sessions already hold the authenticated browser state; do not
+        # reload a stored state over the active page.
+        _ = storage_state
         session = await self._manager.get(self._attempt_id)
         if session is None:
             raise BrowserUnavailableError("live-view session expired or was closed")

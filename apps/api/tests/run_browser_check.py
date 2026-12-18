@@ -27,7 +27,7 @@ from app.modules.batches.schemas import BatchCreateRequest, BatchSelection
 from app.modules.batches.service import create_batch, start_batch
 from app.modules.memory.preferences import get_preferences
 from app.modules.memory.service import sync_from_parsed_resume
-from app.modules.portals.service import record_consent
+from app.modules.portals.service import connect_portal, record_consent
 from app.modules.resumes.parser import parse_resume_text
 
 
@@ -69,21 +69,47 @@ class FakePage:
 
 
 class ScriptedDriver:
-    def __init__(self, initial_text: str, after_submit_text: str) -> None:
+    def __init__(
+        self,
+        initial_text: str,
+        after_submit_text: str,
+        *,
+        storage_state: dict[str, Any] | None = None,
+    ) -> None:
         self._initial = initial_text
         self._after = after_submit_text
         self.calls = 0
+        self.last_storage_state: dict[str, Any] | None = None
+        self.storage_state = storage_state
 
     async def run_apply(
-        self, *, url: str, domain: str, fields: dict[str, dict[str, Any]], submit: bool
+        self,
+        *,
+        url: str,
+        domain: str,
+        fields: dict[str, dict[str, Any]],
+        submit: bool,
+        storage_state: dict[str, Any] | None = None,
     ) -> DriverResult:
         self.calls += 1
-        return await execute_apply(
+        self.last_storage_state = storage_state
+        result = await execute_apply(
             FakePage(self._initial, self._after),
             url=url,
             domain=domain,
             fields=fields,
             submit=submit,
+        )
+        return DriverResult(
+            outcome=result.outcome,
+            reason=result.reason,
+            blocker=result.blocker,
+            confirmation_hash=result.confirmation_hash,
+            final_url=result.final_url,
+            screenshot=result.screenshot,
+            steps=result.steps,
+            filled_fields=result.filled_fields,
+            storage_state=self.storage_state,
         )
 
 
@@ -181,6 +207,7 @@ async def main() -> int:
                 granted=True,
                 adapter_id=str(adapter.id),
             )
+        await connect_portal(db, user, str(reviewed.id), consent_version="2026-01")
 
         batch = await create_batch(
             db,
@@ -197,8 +224,16 @@ async def main() -> int:
         items = {item.job_id: item for item in started.items}
 
         # Happy path: reviewed + consented + driver -> submitted with evidence.
+        stored_state = {
+            "cookies": [
+                {"name": "sid", "value": "v1", "domain": reviewed_domain, "path": "/"},
+            ],
+            "origins": [],
+        }
         driver = ScriptedDriver(
-            "Job application form", "Thank you for applying. Application submitted."
+            "Job application form",
+            "Thank you for applying. Application submitted.",
+            storage_state=stored_state,
         )
         submitted = await start_apply(
             db,
@@ -217,6 +252,9 @@ async def main() -> int:
         )
         browser_ev = submitted.evidence.get("browser") or {}
         _check(browser_ev.get("outcome") == "submitted", f"browser evidence: {browser_ev}")
+        _check(browser_ev.get("session_reused") is False, "first run has no stored session")
+        _check(submitted.evidence.get("session_saved") is True, "session must be saved to vault")
+        _check(driver.last_storage_state is None, "driver should not receive missing session")
         _check(
             str(browser_ev.get("screenshot_key") or "").endswith(".png"),
             "screenshot evidence must be stored",
@@ -296,6 +334,80 @@ async def main() -> int:
         _check(
             noworker.evidence.get("submitted") is False,
             "no-worker run must not claim submission",
+        )
+
+        # Session reuse: a saved vault session is loaded and passed to the driver.
+        reuse_job = _job(suffix, "reuse", reviewed_domain)
+        db.add(reuse_job)
+        await db.commit()
+        batch2 = await create_batch(
+            db,
+            user,
+            BatchCreateRequest(
+                resume_id=str(resume.id),
+                selection=BatchSelection(mode="selected", job_ids=[str(reuse_job.id)]),
+            ),
+        )
+        started2 = await start_batch(db, user, batch2.id)
+        reuse_item = started2.items[0]
+        from app.modules.portals.service import load_portal_session, save_portal_session
+
+        await save_portal_session(
+            db,
+            user,
+            str(reviewed.id),
+            session_data={
+                "cookies": [
+                    {
+                        "name": "sid",
+                        "value": "reused",
+                        "domain": reviewed_domain,
+                        "path": "/",
+                    }
+                ],
+                "origins": [],
+            },
+            ttl_seconds=3600,
+        )
+        reuse_driver = ScriptedDriver(
+            "Job application form",
+            "Thank you for applying. Application submitted.",
+            storage_state={
+                "cookies": [
+                    {
+                        "name": "sid",
+                        "value": "refreshed",
+                        "domain": reviewed_domain,
+                        "path": "/",
+                    }
+                ],
+                "origins": [],
+            },
+        )
+        reused = await start_apply(
+            db,
+            user,
+            batch_id=batch2.id,
+            item_id=reuse_item.id,
+            dry_run=False,
+            driver=reuse_driver,
+        )
+        _check(reused.stage == "submitted", f"reused run should submit, got {reused.stage}")
+        _check(
+            isinstance(reuse_driver.last_storage_state, dict)
+            and (reuse_driver.last_storage_state.get("cookies") or [{}])[0].get("value")
+            == "reused",
+            f"driver must receive stored session: {reuse_driver.last_storage_state}",
+        )
+        _check(
+            (reused.evidence.get("browser") or {}).get("session_reused") is True,
+            "evidence must record session reuse",
+        )
+        loaded = await load_portal_session(db, user_id=str(user.id), adapter_id=str(reviewed.id))
+        _check(
+            isinstance(loaded, dict)
+            and (loaded.get("cookies") or [{}])[0].get("value") == "refreshed",
+            "refreshed session must be saved back to vault",
         )
 
     print("browser check ok")
