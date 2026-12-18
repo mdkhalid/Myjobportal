@@ -79,3 +79,21 @@ class LiveViewInputOut(BaseModel):
 class HandoffRequest(BaseModel):
     answers: dict[str, Any] = Field(default_factory=dict)
     consent_to_reuse_answers: bool = False
+
+
+class ClarificationOut(BaseModel):
+    id: str
+    kind: str
+    fact_key: str
+    question: str
+    context: dict[str, Any] = {}
+    status: str
+    answer: Any | None = None
+    answered_at: str | None = None
+    run_id: str | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+class ClarificationAnswerRequest(BaseModel):
+    answer: Any

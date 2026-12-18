@@ -10,6 +10,7 @@ from app.db.models import (
     Match,
     MatchStatus,
     ParseStatus,
+    RemoteType,
     Resume,
     ResumeKind,
     User,
@@ -22,7 +23,12 @@ from app.modules.agent.service import run_matching_agent
 from app.modules.agent.tools import save_matches_tool
 from app.modules.ingestion.service import ingest_source
 from app.modules.matching.service import get_skill_gaps
-from app.modules.memory.service import confirm_fact, list_facts, sync_from_parsed_resume
+from app.modules.memory.service import (
+    confirm_fact,
+    list_facts,
+    sync_from_parsed_resume,
+    sync_from_profile,
+)
 from app.modules.resumes.parser import parse_resume_text
 from tests.test_jobs import FakeAdapter
 
@@ -68,7 +74,21 @@ async def main() -> int:
         )
         db.add(resume)
         await db.flush()
-        db.add(UserProfile(user_id=user.id, skills=parsed.get("skills") or []))
+        profile = UserProfile(
+            user_id=user.id,
+            skills=parsed.get("skills") or [],
+            country="IN",
+            remote_pref=RemoteType.hybrid,
+            years_experience=5.0,
+        )
+        db.add(profile)
+        await db.flush()
+        await sync_from_profile(
+            db,
+            str(user.id),
+            profile,
+            fields={"country", "remote_pref", "years_experience"},
+        )
         await db.commit()
 
         # Confirm the python skill fact so strengths can cite it.

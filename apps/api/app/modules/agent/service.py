@@ -22,6 +22,10 @@ from sqlalchemy.orm import selectinload
 
 from app.core.errors import ApiError
 from app.db.models import AgentRun, AgentStep, User, UserProfile
+from app.modules.agent.clarifications import (
+    detect_clarification_needs,
+    ensure_pending_clarifications,
+)
 from app.modules.agent.evidence import validate_evaluation
 from app.modules.agent.schemas import AgentRunDetailOut, AgentRunOut, AgentStepOut
 from app.modules.agent.tools import (
@@ -177,6 +181,50 @@ async def run_matching_agent(
             latency_ms=latency,
         )
 
+        parsed = resume.parsed_json if isinstance(resume.parsed_json, dict) else None
+        needs = detect_clarification_needs(parsed=parsed, facts=facts)
+        clarifications = await ensure_pending_clarifications(
+            db, user, needs, run_id=str(run.id)
+        )
+        if clarifications:
+            await _record_step(
+                db,
+                run,
+                "ask_user",
+                input_payload={"fact_keys": [str(c.fact_key) for c in clarifications]},
+                output_payload={
+                    "count": len(clarifications),
+                    "clarification_ids": [str(c.id) for c in clarifications],
+                },
+                evidence_ok=True,
+            )
+            clarification_ids = [str(c.id) for c in clarifications]
+            run.status = "awaiting_user"
+            run.output = {
+                "count": 0,
+                "job_ids": [],
+                "clarifications": clarification_ids,
+                "questions": [str(c.question) for c in clarifications],
+                "halted": "awaiting_user",
+            }
+            await db.commit()
+            run = await _owned_run(db, user, str(run.id))
+            detail = _run_out(run, detail=True)
+            await publish_notification(
+                db,
+                user_id=str(user.id),
+                type="agent.clarification.required",
+                title="Matching agent needs your confirmation",
+                body=(
+                    f"{len(clarifications)} clarification(s) needed before matching can continue."
+                ),
+                payload={
+                    "clarification_ids": clarification_ids,
+                    "agent_run_id": str(run.id),
+                },
+            )
+            return detail  # type: ignore[return-value]
+
         jobs, latency = await _timed(
             lambda: search_jobs_tool(db, profile=profile, limit=SEARCH_FETCH_LIMIT)
         )
@@ -190,7 +238,6 @@ async def run_matching_agent(
             latency_ms=latency,
         )
 
-        parsed = resume.parsed_json if isinstance(resume.parsed_json, dict) else None
         learned = await get_learned_weights(db, str(user.id))
 
         def _score() -> list[dict[str, Any]]:

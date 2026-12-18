@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
-import { api, type AgentRunDetailOut } from "../../lib/api";
+import { api, type AgentClarificationOut, type AgentRunDetailOut } from "../../lib/api";
 
 export function MatchesPage() {
   const queryClient = useQueryClient();
@@ -21,6 +21,10 @@ export function MatchesPage() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
 
   const skillGapsQuery = useQuery({ queryKey: ["skill-gaps"], queryFn: () => api.getSkillGaps() });
+  const clarificationsQuery = useQuery({
+    queryKey: ["clarifications"],
+    queryFn: () => api.listAgentClarifications("pending"),
+  });
   const agentRunsQuery = useQuery({ queryKey: ["agent-runs"], queryFn: () => api.listAgentRuns() });
   const agentRunQuery = useQuery({
     queryKey: ["agent-run", selectedRunId],
@@ -34,10 +38,15 @@ export function MatchesPage() {
     onSuccess: async (run) => {
       setAgentRun(run);
       setSelectedRunId(null);
-      setTaskMessage(`Matching agent finished: ${run.status} in ${run.steps} steps.`);
+      setTaskMessage(
+        run.status === "awaiting_user"
+          ? "The matching agent needs your confirmation before it can continue."
+          : `Matching agent finished: ${run.status} in ${run.steps} steps.`,
+      );
       await queryClient.invalidateQueries({ queryKey: ["matches"] });
       await queryClient.invalidateQueries({ queryKey: ["agent-runs"] });
       await queryClient.invalidateQueries({ queryKey: ["skill-gaps"] });
+      await queryClient.invalidateQueries({ queryKey: ["clarifications"] });
     },
     onError: (err) =>
       setTaskMessage(err instanceof Error ? err.message : "Could not run the matching agent."),
@@ -95,6 +104,20 @@ export function MatchesPage() {
               <span key={gap.skill} className="chip warn">
                 {gap.skill} ×{gap.count}
               </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {clarificationsQuery.data?.length ? (
+        <div className="card">
+          <h2>Confirm before matching continues</h2>
+          <p className="muted">
+            The agent paused instead of guessing. Answer these and run the matching agent again.
+          </p>
+          <div className="list">
+            {clarificationsQuery.data.map((clarification) => (
+              <ClarificationCard key={clarification.id} clarification={clarification} />
             ))}
           </div>
         </div>
@@ -162,6 +185,84 @@ export function MatchesPage() {
         ) : null}
       </div>
     </section>
+  );
+}
+
+function ClarificationCard({ clarification }: { clarification: AgentClarificationOut }) {
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState("");
+  const context = clarification.context ?? {};
+  const rawOptions = Array.isArray(context.options) ? context.options : [];
+  const options = rawOptions.filter(
+    (option): option is { value: unknown; label?: string } =>
+      typeof option === "object" && option !== null && "value" in option,
+  );
+  const inputType = context.input === "number" ? "number" : "text";
+
+  const answerMutation = useMutation({
+    mutationFn: (answer: unknown) =>
+      api.answerAgentClarification(clarification.id, answer),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["clarifications"] });
+      await queryClient.invalidateQueries({ queryKey: ["agent-runs"] });
+    },
+  });
+
+  const submitDraft = () => {
+    const trimmed = draft.trim();
+    if (!trimmed) return;
+    answerMutation.mutate(inputType === "number" ? Number(trimmed) : trimmed);
+  };
+
+  return (
+    <article className="card match-card">
+      <p>{clarification.question}</p>
+      <p className="muted">{clarification.fact_key}</p>
+      {options.length ? (
+        <div className="actions left">
+          {options.map((option, index) => (
+            <button
+              key={`${String(option.value)}-${index}`}
+              type="button"
+              className="button secondary small"
+              disabled={answerMutation.isPending}
+              onClick={() => answerMutation.mutate(option.value)}
+            >
+              {option.label ?? String(option.value)}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <form
+          className="actions left"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitDraft();
+          }}
+        >
+          <input
+            type={inputType}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            aria-label={clarification.question}
+          />
+          <button
+            type="submit"
+            className="button small"
+            disabled={answerMutation.isPending || !draft.trim()}
+          >
+            Save answer
+          </button>
+        </form>
+      )}
+      {answerMutation.isError ? (
+        <p className="error">
+          {answerMutation.error instanceof Error
+            ? answerMutation.error.message
+            : "Could not save answer."}
+        </p>
+      ) : null}
+    </article>
   );
 }
 

@@ -24,9 +24,19 @@ def _upload_resume(client: TestClient, headers: dict[str, str]) -> None:
     assert response.status_code == 202, response.text
 
 
+def _set_profile(client: TestClient, headers: dict[str, str]) -> None:
+    response = client.patch(
+        "/api/v1/users/me/profile",
+        json={"country": "IN", "remote_pref": "hybrid", "years_experience": 5},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+
+
 def test_agent_match_run_audit_trail(client: TestClient) -> None:
     headers = _auth_headers(client)
     _upload_resume(client, headers)
+    _set_profile(client, headers)
 
     created = client.post("/api/v1/agent/match-runs", json={}, headers=headers)
     assert created.status_code == 201, created.text
@@ -72,6 +82,7 @@ def test_agent_run_without_resume_records_failed_run(client: TestClient) -> None
 def test_skill_gaps_endpoint(client: TestClient) -> None:
     headers = _auth_headers(client)
     _upload_resume(client, headers)
+    _set_profile(client, headers)
     created = client.post("/api/v1/agent/match-runs", json={}, headers=headers)
     assert created.status_code == 201, created.text
 

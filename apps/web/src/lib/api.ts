@@ -360,6 +360,20 @@ export interface AgentRunDetailOut extends AgentRunOut {
   step_records: AgentStepOut[];
 }
 
+export interface AgentClarificationOut {
+  id: string;
+  kind: string;
+  fact_key: string;
+  question: string;
+  context: Record<string, unknown>;
+  status: string;
+  answer: unknown;
+  answered_at: string | null;
+  run_id: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
 export interface ApplyAttemptOut {
   id: string;
   job_id: string;
@@ -830,6 +844,15 @@ export const api = {
     }),
   listAgentRuns: () => apiFetch<AgentRunOut[]>("/api/v1/agent/match-runs"),
   getAgentRun: (id: string) => apiFetch<AgentRunDetailOut>(`/api/v1/agent/match-runs/${id}`),
+  listAgentClarifications: (status = "pending") =>
+    apiFetch<AgentClarificationOut[]>(
+      `/api/v1/agent/clarifications${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+    ),
+  answerAgentClarification: (id: string, answer: unknown) =>
+    apiFetch<AgentClarificationOut>(`/api/v1/agent/clarifications/${id}/answer`, {
+      method: "POST",
+      body: JSON.stringify({ answer }),
+    }),
   getSkillGaps: () => apiFetch<SkillGapsOut>("/api/v1/matches/skill-gaps"),
   listSavedSearches: () =>
     apiFetch<{ items: SavedSearchOut[] }>("/api/v1/searches/saved"),

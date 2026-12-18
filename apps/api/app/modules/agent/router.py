@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import User
 from app.db.session import get_db
 from app.modules.agent.apply_service import get_attempt, start_apply
+from app.modules.agent.clarifications import answer_clarification, list_clarifications
 from app.modules.agent.live_view import (
     close_live_view,
     create_live_view,
@@ -17,6 +18,8 @@ from app.modules.agent.schemas import (
     AgentRunOut,
     ApplyAttemptCreateRequest,
     ApplyAttemptOut,
+    ClarificationAnswerRequest,
+    ClarificationOut,
     LiveViewCreateOut,
     LiveViewInputOut,
     LiveViewInputRequest,
@@ -134,3 +137,23 @@ async def get_match_run_endpoint(
     current_user: User = Depends(get_current_user_obj),
 ) -> AgentRunDetailOut:
     return await get_agent_run(db, current_user, run_id)
+
+
+@router.get("/clarifications", response_model=list[ClarificationOut])
+async def list_clarifications_endpoint(
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> list[ClarificationOut]:
+    return await list_clarifications(db, current_user, status=status, limit=limit)
+
+
+@router.post("/clarifications/{clarification_id}/answer", response_model=ClarificationOut)
+async def answer_clarification_endpoint(
+    clarification_id: str,
+    payload: ClarificationAnswerRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> ClarificationOut:
+    return await answer_clarification(db, current_user, clarification_id, payload.answer)

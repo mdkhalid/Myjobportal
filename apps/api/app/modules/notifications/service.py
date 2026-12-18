@@ -26,6 +26,7 @@ CHANNEL_DEFAULTS: dict[str, dict[str, bool]] = {
     "generation.completed": {"in_app": True, "email": True},  # transactional
     "memory.export.completed": {"in_app": True, "email": False},
     "agent.match.completed": {"in_app": True, "email": False},
+    "agent.clarification.required": {"in_app": True, "email": False},
     "batch.completed": {"in_app": True, "email": False},
     "handoff.required": {"in_app": True, "email": False},
 }
