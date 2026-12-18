@@ -276,9 +276,14 @@ pnpm build
   credential/session refs, `session_expires_at` TTL, worker-only
   save/load hooks with attempt ownership checks, hourly expired-session
   purge cron, and revoke vault deletion.
+- [x] Batch preflight portal/consent lists (F-BATCH-02 completion):
+  preflight now returns `portals` (normalized domains of accepted jobs) and
+  `consents_required` (active allowlisted adapters missing `portal_account`
+  or `auto_apply` consent), persisted on the batch snapshot and shown on the
+  Batches page.
 - Next in Phase 2: per-adapter ToS/legal review (human gate for any live
   pilot ? seeded adapters stay unreviewed); hybrid/LLM recall,
-  Playwright session consumption, preflight portal/consent lists, and the
+  Playwright session consumption, memory facts/export leftovers, and the
   RLS app-role switch remain deferred.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.
