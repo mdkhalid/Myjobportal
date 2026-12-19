@@ -820,6 +820,25 @@ async def run_adapter_canary(
         ip=ip,
     )
     await db.commit()
+
+    # F-PORT-07: route drift alerts via notification
+    if result.status == "drift_detected":
+        await publish_notification(
+            db,
+            user_id=str(admin.id),
+            type="adapter.drift_detected",
+            title="Adapter drift detected",
+            body=f"Adapter {adapter.domain} has drift: {', '.join(result.failure_reasons) or 'unknown'}.",
+            payload={
+                "adapter_id": str(adapter.id),
+                "domain": adapter.domain,
+                "canary_status": result.status,
+                "fixture_version": result.fixture_version,
+                "failure_reasons": list(result.failure_reasons),
+                "checks": [{"name": c.name, "ok": c.ok} for c in result.checks],
+            },
+        )
+
     await db.refresh(adapter)
 
     counts = await db.scalar(
