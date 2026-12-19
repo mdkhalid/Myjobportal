@@ -32,7 +32,6 @@ from app.db.models import (
     PortalAdapter,
     User,
 )
-from app.modules.feature_flags.service import get_environment_flag
 from app.modules.agent.tools import get_master_resume_tool
 from app.modules.batches.preflight import batch_event, quota_shortfalls, run_preflight
 from app.modules.batches.schemas import (
@@ -196,10 +195,10 @@ def _candidate(job: Job | None, match: Match | None, applied: set[str]) -> dict[
 
 
 async def _portal_preflight(
-    db: AsyncSession, user: User, accepted_jobs: list[Job]
+    db: AsyncSession, user: User, jobs: list[Job]
 ) -> tuple[list[str], list[str]]:
     domains = sorted(
-        {domain for job in accepted_jobs if (domain := normalize_domain(job.apply_url or ""))}
+        {domain for job in jobs if (domain := normalize_domain(job.apply_url or ""))}
     )
     if not domains:
         return [], []
@@ -220,25 +219,8 @@ async def _portal_preflight(
             db, str(user.id), "portal_account", str(adapter.id)
         )
         apply_consent = await has_consent(db, str(user.id), "auto_apply", str(adapter.id))
-        account_creation_flag = await get_environment_flag(db, "account_creation")
-        has_auto_create = await has_consent(
-            db, str(user.id), "auto_create_accounts", str(adapter.id)
-        )
-        has_portal_account = await has_consent(
-            db, str(user.id), "portal_account", str(adapter.id)
-        )
-        needs_create_mode_consent = (
-            not has_auto_create
-            or not has_portal_account
-            or not account_creation_flag
-        )
-        if needs_create_mode_consent:
-            if not has_auto_create and "auto_create_accounts" not in consents_required:
-                consents_required.append("auto_create_accounts")
-            elif not has_portal_account and "portal_account" not in consents_required:
-                consents_required.append("portal_account")
-            elif not account_creation_flag and "account_creation_flag" not in consents_required:
-                consents_required.append("account_creation_flag")
+        if not (portal_consent and apply_consent):
+            consents_required.append(domain)
     return domains, consents_required
 
 
