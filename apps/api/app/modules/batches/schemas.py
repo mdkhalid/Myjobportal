@@ -16,6 +16,7 @@ class BatchOptions(BaseModel):
     cover_letter: bool = False
     limit: int | None = None
     max_cost_usd: float | None = None
+    auto_create_accounts: bool = False
 
 
 class BatchCreateRequest(BaseModel):
