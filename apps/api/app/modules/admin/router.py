@@ -10,6 +10,7 @@ from app.modules.admin.schemas import (
     AdminBatchOut,
     AdminConsentOut,
     AdminFeedbackSummaryOut,
+    AdminFlagOut,
     AdminSourceCreate,
     AdminSourceOut,
     AdminSourcePatch,
@@ -17,6 +18,7 @@ from app.modules.admin.schemas import (
     BreakGlassCreateRequest,
     BreakGlassGrantOut,
     BreakGlassMemoryOut,
+    FeatureFlagPatchRequest,
 )
 from app.modules.admin.service import (
     create_break_glass,
@@ -32,10 +34,12 @@ from app.modules.admin.service import (
     list_admin_consents,
     list_audit_logs,
     list_break_glass,
+    list_feature_flags,
     list_sources,
     patch_source,
     revoke_break_glass,
     trigger_source_sync,
+    update_feature_flag,
 )
 from app.modules.users.router import get_current_user_obj
 
@@ -212,6 +216,33 @@ async def feedback_summary_endpoint(
     current_user: User = Depends(get_current_user_obj),
 ) -> AdminFeedbackSummaryOut:
     return await get_feedback_summary(db, current_user, limit=limit)
+
+
+@router.get("/flags", response_model=list[AdminFlagOut])
+async def list_flags_endpoint(
+    environment: str | None = Query(default=None, max_length=32),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> list[AdminFlagOut]:
+    return await list_feature_flags(db, current_user, environment=environment)
+
+
+@router.patch("/flags/{key}", response_model=AdminFlagOut)
+async def update_flag_endpoint(
+    key: str,
+    payload: FeatureFlagPatchRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> AdminFlagOut:
+    return await update_feature_flag(
+        db,
+        current_user,
+        key,
+        enabled=payload.enabled,
+        environment=payload.environment,
+        ip=_client_ip(request),
+    )
 
 
 

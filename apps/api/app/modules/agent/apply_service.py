@@ -50,6 +50,7 @@ from app.integrations.browser.session import SessionBrowserDriver, get_live_view
 from app.integrations.storage import get_storage
 from app.modules.agent.schemas import ApplyAttemptOut
 from app.modules.batches.service import _publish, _recount
+from app.modules.feature_flags.service import get_environment_flag
 from app.modules.memory.preferences import record_preference_signal
 from app.modules.memory.service import (
     confirm_answer,
@@ -176,6 +177,11 @@ async def _checklist(
     checks["batch_active"] = str(getattr(batch.status, "value", batch.status)) != "cancelled"
     if not checks["batch_active"]:
         violations.append("batch_cancelled")
+
+    auto_apply_enabled = await get_environment_flag(db, "auto_apply")
+    checks["auto_apply_enabled"] = True if dry_run else auto_apply_enabled
+    if not dry_run and not auto_apply_enabled:
+        violations.append("auto_apply_disabled")
 
     if dry_run:
         checks["auto_apply_consent"] = True

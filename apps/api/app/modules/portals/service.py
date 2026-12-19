@@ -31,6 +31,7 @@ from app.db.models import (
 )
 from app.integrations.vault import VaultError, VaultNotFoundError
 from app.modules.admin.audit import record_audit
+from app.modules.feature_flags.service import get_environment_flag
 from app.modules.portals.schemas import (
     AdapterAdminOut,
     AdapterCanaryOut,
@@ -243,9 +244,9 @@ def _account_summary(account: PortalAccount | None) -> PortalAccountSummaryOut:
     )
 
 
-def _account_creation_enabled(adapter: PortalAdapter) -> bool:
+def _account_creation_enabled(adapter: PortalAdapter, *, flag_enabled: bool) -> bool:
     return bool(
-        get_settings().feature_account_creation
+        flag_enabled
         and adapter.status == "active"
         and "create_account" in list(adapter.capabilities or [])
     )
@@ -260,6 +261,7 @@ async def _portal_out(db: AsyncSession, user: User, adapter: PortalAdapter) -> P
     create_consent = await has_consent(
         db, str(user.id), "auto_create_accounts", str(adapter.id)
     )
+    creation_flag = await get_environment_flag(db, "account_creation")
     return PortalOut(
         id=str(adapter.id),
         domain=adapter.domain,
@@ -269,7 +271,9 @@ async def _portal_out(db: AsyncSession, user: User, adapter: PortalAdapter) -> P
         capabilities=list(adapter.capabilities or []),
         account=_account_summary(account),
         consent_required="create_account" in list(adapter.capabilities or []),
-        account_creation_enabled=_account_creation_enabled(adapter),
+        account_creation_enabled=_account_creation_enabled(
+            adapter, flag_enabled=creation_flag
+        ),
         account_creation_consent=create_consent,
     )
 
@@ -305,7 +309,7 @@ async def connect_portal(
                 "ACCOUNT_CREATION_UNSUPPORTED",
                 "This portal adapter does not support account creation.",
             )
-        if not get_settings().feature_account_creation:
+        if not await get_environment_flag(db, "account_creation"):
             raise ApiError(
                 409,
                 "ACCOUNT_CREATION_DISABLED",

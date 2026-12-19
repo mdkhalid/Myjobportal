@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.models import (
     Application,
@@ -125,6 +126,7 @@ def _job(suffix: str, label: str, domain: str) -> Job:
 
 
 async def main() -> int:
+    get_settings().feature_auto_apply = True
     suffix = uuid.uuid4().hex[:8]
     email = f"browser-{suffix}@example.com"
     reviewed_domain = f"reviewed-{suffix}.example.com"

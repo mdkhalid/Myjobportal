@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     feature_account_creation: bool = False
     feature_saved_search_alerts: bool = True
     feature_agent_memory: bool = True
+    feature_new_sources: bool = False
+    feature_prompt_variants: bool = False
 
     # Email / notifications (F-NOTIF-03/04). Defaults target local Mailpit.
     smtp_host: str = "localhost"

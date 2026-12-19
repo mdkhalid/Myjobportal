@@ -353,6 +353,17 @@ export interface AdminSourceOut {
   created_at: string | null;
 }
 
+export interface AdminFlagOut {
+  key: string;
+  environment: string;
+  enabled: boolean;
+  source: string;
+  default_enabled: boolean;
+  description: string;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+
 export interface FeedbackSignalOut {
   id: string;
   user_id: string;
@@ -1093,6 +1104,17 @@ export const api = {
     apiFetch<void>(`/api/v1/admin/sources/${id}`, { method: "DELETE" }),
   syncAdminSource: (id: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/admin/sources/${id}/sync`, { method: "POST" }),
+  listAdminFlags: (environment?: string) => {
+    const search = new URLSearchParams();
+    if (environment) search.set("environment", environment);
+    const qs = search.toString();
+    return apiFetch<AdminFlagOut[]>(`/api/v1/admin/flags${qs ? `?${qs}` : ""}`);
+  },
+  patchAdminFlag: (key: string, payload: { enabled: boolean; environment?: string }) =>
+    apiFetch<AdminFlagOut>(`/api/v1/admin/flags/${encodeURIComponent(key)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
   getAdminFeedbackSummary: (limit?: number) => {
     const search = new URLSearchParams();
     if (limit) search.set("limit", String(limit));

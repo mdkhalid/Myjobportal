@@ -33,6 +33,7 @@ from app.db.models import (
     BreakGlassGrant,
     Consent,
     ConsentScope,
+    FeatureFlag,
     Job,
     JobSource,
     JobStatus,
@@ -51,10 +52,16 @@ from app.modules.admin.schemas import (
     AdminFeedbackAggregateOut,
     AdminFeedbackSummaryOut,
     AdminFeedbackTopCompanyOut,
+    AdminFlagOut,
     AdminSourceOut,
     AuditLogOut,
     BreakGlassGrantOut,
     BreakGlassMemoryOut,
+)
+from app.modules.feature_flags.service import (
+    FLAG_DEFINITIONS,
+    flag_default_enabled,
+    normalize_environment,
 )
 from app.modules.ingestion.config import (
     SOURCE_NAME_PATTERN,
@@ -812,6 +819,8 @@ async def trigger_source_sync(
             ip=ip,
             commit=True,
         )
+        if isinstance(exc, ApiError) and exc.code == "NEW_SOURCES_DISABLED":
+            raise
         raise ApiError(502, "SOURCE_SYNC_FAILED", f"Source sync failed: {exc}") from exc
 
     await record_audit(
@@ -911,3 +920,98 @@ async def get_feedback_summary(
         top_applied_companies=top_applied,
         recent_signals=recent_out,
     )
+
+
+# ---------------------------------------------------------------------------
+# Feature flags (F-ADM-05)
+# ---------------------------------------------------------------------------
+
+
+def _flag_out(
+    environment: str, key: str, row: FeatureFlag | None
+) -> AdminFlagOut:
+    default_enabled = flag_default_enabled(key)
+    return AdminFlagOut(
+        key=key,
+        environment=environment,
+        enabled=bool(row.enabled) if row is not None else default_enabled,
+        source="db" if row is not None else "env",
+        default_enabled=default_enabled,
+        description=str(FLAG_DEFINITIONS[key]["description"]),
+        updated_by=str(row.updated_by) if row is not None and row.updated_by else None,
+        updated_at=_iso(row.updated_at) if row is not None else None,
+    )
+
+
+async def list_feature_flags(
+    db: AsyncSession,
+    admin: User,
+    *,
+    environment: str | None = None,
+) -> list[AdminFlagOut]:
+    require_admin(admin)
+    env = normalize_environment(environment)
+    rows = list(
+        (
+            await db.scalars(
+                select(FeatureFlag).where(FeatureFlag.environment == env)
+            )
+        ).all()
+    )
+    by_key = {row.key: row for row in rows}
+    return [
+        _flag_out(env, key, by_key.get(key))
+        for key in FLAG_DEFINITIONS
+    ]
+
+
+async def update_feature_flag(
+    db: AsyncSession,
+    admin: User,
+    key: str,
+    *,
+    enabled: bool,
+    environment: str | None = None,
+    ip: str | None = None,
+) -> AdminFlagOut:
+    require_admin(admin)
+    if key not in FLAG_DEFINITIONS:
+        raise ApiError(404, "FLAG_NOT_FOUND", f"Unknown feature flag: {key}")
+    env = normalize_environment(environment)
+    row = await db.scalar(
+        select(FeatureFlag).where(
+            FeatureFlag.environment == env, FeatureFlag.key == key
+        )
+    )
+    default_enabled = flag_default_enabled(key)
+    previous_enabled = bool(row.enabled) if row is not None else default_enabled
+    previous_source = "db" if row is not None else "env"
+    if row is None:
+        row = FeatureFlag(
+            environment=env,
+            key=key,
+            enabled=bool(enabled),
+            updated_by=str(admin.id),
+        )
+        db.add(row)
+    else:
+        row.enabled = bool(enabled)
+        row.updated_by = str(admin.id)
+    await record_audit(
+        db,
+        actor_id=str(admin.id),
+        action="feature_flag.updated",
+        entity="feature_flag",
+        entity_id=f"{env}:{key}",
+        metadata={
+            "environment": env,
+            "key": key,
+            "enabled": bool(enabled),
+            "previous_enabled": previous_enabled,
+            "previous_source": previous_source,
+        },
+        ip=ip,
+    )
+    await db.commit()
+    await db.refresh(row)
+    return _flag_out(env, key, row)

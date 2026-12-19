@@ -2,6 +2,7 @@ import asyncio
 import sys
 import uuid
 
+from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.core.security import hash_password
 from app.db.models import (
@@ -47,6 +48,7 @@ def _job(suffix: str, label: str, domain: str) -> Job:
 
 
 async def main() -> int:
+    get_settings().feature_auto_apply = True
     suffix = uuid.uuid4().hex[:8]
     email = f"apply-{suffix}@example.com"
     async with async_session_factory() as db:

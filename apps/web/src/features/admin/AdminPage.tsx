@@ -185,6 +185,7 @@ export function AdminPage() {
   const [sourceRateLimit, setSourceRateLimit] = useState("");
   const [sourceMaxItems, setSourceMaxItems] = useState("");
   const [feedbackLimit, setFeedbackLimit] = useState(10);
+  const [flagEnvironment, setFlagEnvironment] = useState("");
   const [sourceMapping, setSourceMapping] = useState("");
 
   const consentsQuery = useQuery({
@@ -222,6 +223,27 @@ export function AdminPage() {
     queryKey: ["admin-feedback", feedbackLimit],
     queryFn: () => api.getAdminFeedbackSummary(feedbackLimit),
     enabled: isAdmin,
+  });
+  const flagsQuery = useQuery({
+    queryKey: ["admin-flags", flagEnvironment.trim()],
+    queryFn: () => api.listAdminFlags(flagEnvironment.trim() || undefined),
+    enabled: isAdmin,
+  });
+  const patchFlagMutation = useMutation({
+    mutationFn: (args: { key: string; enabled: boolean; environment: string }) =>
+      api.patchAdminFlag(args.key, {
+        enabled: args.enabled,
+        environment: args.environment,
+      }),
+    onSuccess: async (flag) => {
+      await queryClient.invalidateQueries({ queryKey: ["admin-flags"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
+      setMessage(
+        `Feature flag ${flag.key} ${flag.enabled ? "enabled" : "disabled"} for ${flag.environment}.`,
+      );
+    },
+    onError: (err) =>
+      setMessage(err instanceof Error ? err.message : "Failed to update feature flag."),
   });
   const batchQuery = useQuery({
     queryKey: ["admin-batch", selectedBatchId],
@@ -764,6 +786,83 @@ export function AdminPage() {
           </div>
           {sourcesQuery.data && sourcesQuery.data.length === 0 ? (
             <p className="muted">No sources registered yet.</p>
+          ) : null}
+
+          <h2>Feature flags</h2>
+          <p className="muted">
+            Per-environment feature flags (F-ADM-05): auto-apply, account creation, alerts, new
+            sources and prompt variants. Overrides are stored by environment and audited.
+          </p>
+          <div
+            className="row"
+            style={{ gap: "0.75rem", alignItems: "flex-end", flexWrap: "wrap" }}
+          >
+            <label>
+              Environment
+              <input
+                aria-label="Flag environment"
+                value={flagEnvironment}
+                onChange={(e) => setFlagEnvironment(e.target.value)}
+                placeholder="active deployment (e.g. dev)"
+              />
+            </label>
+            <button
+              type="button"
+              className="button secondary small"
+              onClick={() => {
+                void queryClient.invalidateQueries({ queryKey: ["admin-flags"] });
+              }}
+            >
+              Refresh flags
+            </button>
+          </div>
+          {flagsQuery.isLoading ? <p className="muted">Loading feature flags?</p> : null}
+          {flagsQuery.isError ? (
+            <p className="error">Could not load feature flags.</p>
+          ) : null}
+          {flagsQuery.data ? (
+            <div className="list">
+              {flagsQuery.data.map((flag) => (
+                <div key={`${flag.environment}:${flag.key}`} className="card">
+                  <div className="row between">
+                    <div>
+                      <h3>
+                        {flag.key}{" "}
+                        <span className="muted">({flag.environment})</span>
+                      </h3>
+                      <p className="muted">{flag.description}</p>
+                      <p className="muted">
+                        {flag.source === "db" ? "DB override" : "env default"} — default{" "}
+                        {flag.default_enabled ? "on" : "off"}
+                        {flag.updated_by ? ` — updated by ${shortId(flag.updated_by)}` : ""}
+                        {flag.updated_at
+                          ? ` — ${new Date(flag.updated_at).toLocaleString()}`
+                          : ""}
+                      </p>
+                    </div>
+                    <label className="row" style={{ gap: "0.4rem", alignItems: "center" }}>
+                      <input
+                        type="checkbox"
+                        aria-label={`Toggle ${flag.key}`}
+                        checked={flag.enabled}
+                        disabled={patchFlagMutation.isPending}
+                        onChange={(e) =>
+                          patchFlagMutation.mutate({
+                            key: flag.key,
+                            enabled: e.target.checked,
+                            environment: flag.environment,
+                          })
+                        }
+                      />
+                      <span className="badge">{flag.enabled ? "enabled" : "disabled"}</span>
+                    </label>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {flagsQuery.data && flagsQuery.data.length === 0 ? (
+            <p className="muted">No feature flags returned.</p>
           ) : null}
 
           <h2>Match feedback</h2>

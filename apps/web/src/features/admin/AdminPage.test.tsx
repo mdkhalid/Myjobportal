@@ -138,6 +138,8 @@ const mocks = vi.hoisted(() => ({
   listAdminSources: vi.fn(async (): Promise<any[]> => []),
   patchAdminSource: vi.fn(async () => ({})),
   syncAdminSource: vi.fn(async () => ({})),
+  listAdminFlags: vi.fn(async (): Promise<any[]> => []),
+  patchAdminFlag: vi.fn(async () => ({})),
   getAdminFeedbackSummary: vi.fn(async (): Promise<any> => ({
     totals: [],
     top_saved_companies: [],
@@ -198,6 +200,8 @@ vi.mock("../../lib/api", () => ({
     patchAdminSource: mocks.patchAdminSource,
     syncAdminSource: mocks.syncAdminSource,
     getAdminFeedbackSummary: mocks.getAdminFeedbackSummary,
+    listAdminFlags: mocks.listAdminFlags,
+    patchAdminFlag: mocks.patchAdminFlag,
     createBreakGlass: mocks.createBreakGlass,
     revokeBreakGlass: mocks.revokeBreakGlass,
     getBreakGlassMemory: mocks.getBreakGlassMemory,
@@ -239,6 +243,19 @@ beforeEach(() => {
   mocks.getAdminAgentRun.mockClear();
   mocks.getAdminBatch.mockClear();
   mocks.getAdminFeedbackSummary.mockReset();
+  mocks.listAdminFlags.mockReset();
+  mocks.listAdminFlags.mockResolvedValue([]);
+  mocks.patchAdminFlag.mockReset();
+  mocks.patchAdminFlag.mockResolvedValue({
+    key: "auto_apply",
+    environment: "dev",
+    enabled: true,
+    source: "db",
+    default_enabled: false,
+    description: "Allow real auto-apply execution paths.",
+    updated_by: null,
+    updated_at: null,
+  });
   mocks.getAdminFeedbackSummary.mockResolvedValue({
     totals: [],
     top_saved_companies: [],
@@ -452,6 +469,58 @@ describe("AdminPage", () => {
       target: { value: "25" },
     });
     await waitFor(() => expect(mocks.getAdminFeedbackSummary).toHaveBeenLastCalledWith(25));
+  });
+
+  it("renders feature flags for an environment and toggles one", async () => {
+    mocks.listAdminFlags.mockResolvedValue([
+      {
+        key: "auto_apply",
+        environment: "dev",
+        enabled: false,
+        source: "env",
+        default_enabled: false,
+        description: "Allow real auto-apply execution paths.",
+        updated_by: null,
+        updated_at: null,
+      },
+      {
+        key: "alerts",
+        environment: "dev",
+        enabled: true,
+        source: "db",
+        default_enabled: true,
+        description: "Emit saved-search match alerts.",
+        updated_by: "11111111-1111-1111-1111-111111111111",
+        updated_at: "2026-12-19T00:00:00Z",
+      },
+    ]);
+    renderPage();
+
+    const autoApply = await screen.findByRole("checkbox", { name: /toggle auto_apply/i });
+    expect(autoApply).not.toBeChecked();
+    const alerts = screen.getByRole("checkbox", { name: /toggle alerts/i });
+    expect(alerts).toBeChecked();
+    expect(screen.getByText(/env default/i)).toBeInTheDocument();
+    expect(screen.getByText(/DB override/i)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mocks.listAdminFlags).toHaveBeenCalledWith(undefined),
+    );
+
+    fireEvent.click(autoApply);
+    await waitFor(() =>
+      expect(mocks.patchAdminFlag).toHaveBeenCalledWith("auto_apply", {
+        enabled: true,
+        environment: "dev",
+      }),
+    );
+    expect(
+      await screen.findByText(/feature flag auto_apply enabled for dev/i),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/flag environment/i), {
+      target: { value: "staging" },
+    });
+    await waitFor(() => expect(mocks.listAdminFlags).toHaveBeenLastCalledWith("staging"));
   });
 
   it("creates a break-glass grant and inspects memory under it", async () => {

@@ -11,16 +11,25 @@ from app.core.errors import ApiError
 from app.db.models import Generation, GenStatus, GenType, Job, Resume, User
 from app.integrations.pdf import RESUME_STYLES, normalize_style, render_pdf_bytes
 from app.integrations.storage import get_storage
+from app.modules.feature_flags.service import get_environment_flag
 from app.modules.generation.tailor import tailor_resume
 from app.modules.generation.validator import validate_tailored
 from app.modules.notifications.service import publish_notification
 from app.modules.usage.service import enforce_generation_quota
 
 PROMPT_VERSION = "tailor-v1-deterministic"
+PROMPT_VARIANT_VERSION = "tailor-v2-variant"
 
 
-def _idempotency_key(resume_id: str, job_id: str, gen_type: str, style: str = "classic") -> str:
-    raw = f"{resume_id}|{job_id}|{gen_type}|{style}|{PROMPT_VERSION}"
+def _idempotency_key(
+    resume_id: str,
+    job_id: str,
+    gen_type: str,
+    style: str = "classic",
+    *,
+    prompt_version: str = PROMPT_VERSION,
+) -> str:
+    raw = f"{resume_id}|{job_id}|{gen_type}|{style}|{prompt_version}"
     return hashlib.sha256(raw.encode()).hexdigest()[:64]
 
 
@@ -62,7 +71,15 @@ async def request_generation(
     if not isinstance(resume.parsed_json, dict):
         raise ApiError(422, "VALIDATION_ERROR", "Resume has not been parsed yet.")
 
-    key = _idempotency_key(str(resume.id), str(job.id), gen_type, parsed_style)
+    use_prompt_variant = await get_environment_flag(db, "prompt_variants")
+    prompt_version = PROMPT_VARIANT_VERSION if use_prompt_variant else PROMPT_VERSION
+    key = _idempotency_key(
+        str(resume.id),
+        str(job.id),
+        gen_type,
+        parsed_style,
+        prompt_version=prompt_version,
+    )
     existing = await db.scalar(select(Generation).where(Generation.idempotency_key == key))
     if existing is not None and existing.status == GenStatus.succeeded:
         return existing
@@ -77,7 +94,7 @@ async def request_generation(
         type=parsed_type,
         status=GenStatus.queued,
         style=parsed_style,
-        prompt_version=PROMPT_VERSION,
+        prompt_version=prompt_version,
         idempotency_key=key,
     )
     if existing is None:
@@ -86,6 +103,7 @@ async def request_generation(
     else:
         generation.status = GenStatus.queued
         generation.style = parsed_style
+        generation.prompt_version = prompt_version
         generation.error = None
 
     generation.status = GenStatus.running
@@ -102,12 +120,20 @@ async def request_generation(
         skills_list: list[Any] = list(skills_raw) if isinstance(skills_raw, list) else []
         skill_text = ", ".join(str(s) for s in skills_list[:5])
         candidate_name = str(contact.get("name") or "Candidate")
-        summary = (
-            f"Dear Hiring Team,\n\nI am applying for the {job.title} role. "
-            f"My background includes {skill_text}. "
-            f"I would welcome the opportunity to discuss how my experience fits your team.\n\n"
-            f"{candidate_name}"
-        )
+        if use_prompt_variant:
+            summary = (
+                f"Dear Hiring Team,\n\nI am writing to express my interest in the "
+                f"{job.title} role. My background spans {skill_text}. I would welcome "
+                "the opportunity to discuss how I can contribute to your team.\n\n"
+                f"{candidate_name}"
+            )
+        else:
+            summary = (
+                f"Dear Hiring Team,\n\nI am applying for the {job.title} role. "
+                f"My background includes {skill_text}. "
+                f"I would welcome the opportunity to discuss how my experience fits your team.\n\n"
+                f"{candidate_name}"
+            )
         output = {
             "contact": contact,
             "summary": summary,

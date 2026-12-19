@@ -30,6 +30,7 @@ from app.integrations.browser.driver import (
 )
 from app.integrations.browser.session import BrowserSessionManager, get_live_view_manager
 from app.modules.agent.apply_service import SENSITIVE_FIELD_HINTS, _evidence, _stage_value
+from app.modules.feature_flags.service import get_environment_flag
 from app.modules.portals.service import has_consent, normalize_domain, require_enabled_adapter
 
 
@@ -96,6 +97,10 @@ async def create_live_view(
         )
     if not await has_consent(db, str(user.id), "auto_apply", str(adapter.id)):
         raise ApiError(409, "CONSENT_REQUIRED", "Record auto_apply consent first.")
+    if not await get_environment_flag(db, "auto_apply"):
+        raise ApiError(
+            409, "AUTO_APPLY_DISABLED", "Auto-apply is disabled by feature flag."
+        )
 
     resolved = _manager(manager)
     session = await resolved.create(

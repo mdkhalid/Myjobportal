@@ -308,10 +308,20 @@ pnpm build
   aggregates; Admin console Match feedback card adds a per-list limit selector,
   refresh, empty state, three company leaderboards, and a recent-signals feed
   with action chips, short ids, weights, and timestamps.
-- Next in Phase 2: per-environment feature flags, batch `auto_create_accounts`
-  option/preflight + live-view verification handoff for new accounts, admin
-  usage date/purpose filters, per-adapter ToS/legal review (human gate for any
-  live pilot - seeded adapters stay unreviewed), hybrid/LLM recall, external
-  KMS/vault provider wiring, and the RLS app-role switch.
+- [x] Per-environment feature flags (F-ADM-05, migration `phase2_017`):
+  `feature_flags` DB overrides keyed by `(environment, key)` resolve
+  DB → env setting → static default for `auto_apply`, `account_creation`,
+  `alerts`, `new_sources`, and `prompt_variants`; admin `GET /admin/flags`
+  and `PATCH /admin/flags/{key}` (admin-only, validated environment labels,
+  audited `feature_flag.updated`) and an AdminPage Feature flags console
+  section. Runtime gates: real apply/live view (`auto_apply`),
+  `mode=create`/portal readout (`account_creation`), saved-search alerts
+  (`alerts`), opt-in adapters (`new_sources`), deterministic prompt variant
+  (`prompt_variants`).
+- Next in Phase 2: batch `auto_create_accounts` option/preflight + live-view
+  verification handoff for new accounts, admin usage date/purpose filters,
+  per-adapter ToS/legal review (human gate for any live pilot — seeded
+  adapters stay unreviewed), hybrid/LLM recall, external KMS/vault provider
+  wiring, and the RLS app-role switch.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

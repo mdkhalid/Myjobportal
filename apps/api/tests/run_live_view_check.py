@@ -4,6 +4,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from uuid import uuid4
 
+from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.core.security import hash_password
 from app.db.models import (
@@ -91,6 +92,7 @@ class FakeProvider:
 
 
 async def main() -> int:
+    get_settings().feature_auto_apply = True
     suffix = uuid.uuid4().hex[:8]
     email = f"liveview-{suffix}@example.com"
     domain = f"live-{suffix}.example.com"

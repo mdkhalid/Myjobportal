@@ -1,6 +1,6 @@
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AuditLogOut(BaseModel):
@@ -163,3 +163,21 @@ class AdminFeedbackSummaryOut(BaseModel):
     top_dismissed_companies: list[AdminFeedbackTopCompanyOut] = []
     top_applied_companies: list[AdminFeedbackTopCompanyOut] = []
     recent_signals: list[dict[str, Any]] = []
+
+
+class AdminFlagOut(BaseModel):
+    key: str
+    environment: str
+    enabled: bool
+    source: str
+    default_enabled: bool
+    description: str
+    updated_by: str | None = None
+    updated_at: str | None = None
+
+
+class FeatureFlagPatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    environment: str | None = None

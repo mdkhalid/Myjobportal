@@ -35,6 +35,7 @@ from app.db.models import (
     User,
 )
 from app.db.session import set_user_context
+from app.modules.feature_flags.service import get_environment_flag
 from app.modules.notifications.service import publish_notification
 from app.modules.saved_searches.schemas import (
     EvaluateAllOut,
@@ -249,7 +250,10 @@ async def _evaluate(db: AsyncSession, search: SavedSearch) -> EvaluateOut:
     ]
 
     search.last_run_at = _now()
-    if not search.alerts_enabled:
+    alerts_active = bool(search.alerts_enabled) and await get_environment_flag(
+        db, "alerts"
+    )
+    if not alerts_active:
         await db.commit()
         return EvaluateOut(
             saved_search_id=search_id_str,

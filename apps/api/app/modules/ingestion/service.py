@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import ApiError
 from app.db.models import (
     Company,
     EmploymentType,
@@ -16,6 +17,7 @@ from app.db.models import (
     RemoteType,
     Seniority,
 )
+from app.modules.feature_flags.service import get_environment_flag
 from app.modules.ingestion.base import JobSourceAdapter
 from app.modules.ingestion.dto import JobDTO
 from app.modules.ingestion.registry import get_adapter
@@ -147,6 +149,14 @@ async def ingest_source(
     db: AsyncSession, source_name: str, adapter: JobSourceAdapter | None = None
 ) -> dict[str, int]:
     adapter = adapter or get_adapter(source_name)
+    if adapter.requires_new_sources_flag and not await get_environment_flag(
+        db, "new_sources"
+    ):
+        raise ApiError(
+            409,
+            "NEW_SOURCES_DISABLED",
+            "New job sources are disabled by feature flag.",
+        )
     dtos: list[JobDTO] = []
     async for dto in adapter.fetch():
         dtos.append(dto)

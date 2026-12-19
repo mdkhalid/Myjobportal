@@ -1304,12 +1304,44 @@ class BreakGlassGrant(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class FeatureFlag(Base):
+    """Environment-scoped feature-flag override (F-ADM-05).
+
+    A missing row falls back to the environment's setting default (see
+    ``app.modules.feature_flags.service.FLAG_DEFINITIONS``). Rows are
+    deployment-global config keyed by ``(environment, key)``; admin
+    authorization is enforced in the API layer.
+    """
+
+    __tablename__ = "feature_flags"
+    __table_args__ = (
+        UniqueConstraint("environment", "key", name="uq_feature_flags_env_key"),
+    )
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    environment: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    updated_by: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
 __all__ = [
     "AgentRun",
     "AgentStep",
     "AppMethod",
     "AuditLog",
     "BreakGlassGrant",
+    "FeatureFlag",
     "ApplicationAnswer",
     "ApplyAttempt",
     "AppStatus",
