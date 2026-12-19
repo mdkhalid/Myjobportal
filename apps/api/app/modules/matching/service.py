@@ -90,12 +90,41 @@ async def _latest_master_resume(db: AsyncSession, user_id: str, resume_id: str |
     return resume
 
 
+async def _find_active_matching_task(
+    db: AsyncSession, user_id: str,
+) -> TaskRun | None:
+    """Find a running or queued matching task for a user.
+
+    Returns the most recent active task, or None if there is no active task.
+    """
+    from app.db.models import TaskStatus as TS
+
+    stmt = (
+        select(TaskRun)
+        .where(TaskRun.user_id == user_id)
+        .where(TaskRun.status.in_({TS.queued, TS.running}))
+        .order_by(TaskRun.created_at.desc())
+        .limit(1)
+    )
+    row = await db.execute(stmt)
+    return row.scalar_one_or_none()
+
+
 async def run_matching(
     db: AsyncSession,
     user: User,
     resume_id: str | None = None,
     limit: int = 50,
 ) -> dict[str, Any]:
+    # Debounce: if a matching run is already in progress for this user,
+    # cancel the superseded task and start a fresh one.
+    existing = await _find_active_matching_task(db, str(user.id))
+    if existing is not None:
+        existing.status = TaskStatus.cancelled
+        existing.error = "Superseded by new matching run"
+        existing.finished_at = datetime.now(timezone.utc)
+        await db.commit()
+
     resume = await _latest_master_resume(db, str(user.id), resume_id)
     profile = await db.get(UserProfile, user.id)
     if profile is None:
@@ -136,15 +165,17 @@ async def run_matching(
     task = TaskRun(
         task_name="run_matching_agent",
         queue="default",
-        status=TaskStatus.succeeded,
+        status=TaskStatus.queued,
         payload={"resume_id": str(resume.id), "count": len(top)},
         user_id=user.id,
         correlation_id=correlation_id,
         started_at=datetime.now(timezone.utc),
-        finished_at=datetime.now(timezone.utc),
+        finished_at=None,
         attempts=1,
     )
     db.add(task)
+    await db.commit()
+    await db.refresh(task)
 
     for _score, job, result in top:
         stmt = pg_insert(Match).values(
@@ -161,7 +192,6 @@ async def run_matching(
             llm_score=result["llm_score"],
             rationale=result["rationale"],
             missing_skills=result["missing_skills"],
-            status=MatchStatus.new,
             model_version=MODEL_VERSION,
         )
         stmt = stmt.on_conflict_do_update(
@@ -191,7 +221,7 @@ async def run_matching(
         db,
         user_id=str(user.id),
         type="matches.ready",
-        title="New matches are ready",
+        title="Matches updated",
         body=f"Found {len(top)} matching jobs. Top fit: {round(top_score)}%.",
         payload={"count": len(top), "top_score": top_score, "task_id": str(task.id)},
     )
