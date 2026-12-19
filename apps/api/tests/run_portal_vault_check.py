@@ -86,8 +86,8 @@ async def main() -> int:
         job = Job(
             title="Vault Test Engineer",
             description="Test job for attempt-scoped vault reads.",
-            apply_url="https://greenhouse.io/jobs/vault-test/apply",
-            canonical_url="https://greenhouse.io/jobs/vault-test",
+            apply_url=f"https://greenhouse.io/jobs/vault-test-{suffix}/apply",
+            canonical_url=f"https://greenhouse.io/jobs/vault-test-{suffix}",
             content_hash=f"vault-{suffix}",
             status=JobStatus.active,
         )

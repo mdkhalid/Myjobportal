@@ -1,0 +1,15 @@
+{
+  "domain": "lever.co",
+  "adapter_version": "1.0.0",
+  "fixture_version": "2026-12-19",
+  "recorded_from": "sanitized offline apply-form replay (no live portal access)",
+  "scenarios": [
+    {
+      "name": "posting_apply",
+      "url": "https://jobs.lever.co/acme/abc123/apply",
+      "labels": ["name", "email", "phone", "location"],
+      "expected_fields": ["full_name", "email", "phone", "location"],
+      "text": "Apply to Acme — Backend Engineer. Name Email Phone Location Submit application"
+    }
+  ]
+}

@@ -284,9 +284,16 @@ pnpm build
   `consents_required` (active allowlisted adapters missing `portal_account`
   or `auto_apply` consent), persisted on the batch snapshot and shown on the
   Batches page.
-- Next in Phase 2: per-adapter ToS/legal review (human gate for any live
-  pilot ? seeded adapters stay unreviewed); hybrid/LLM recall, memory
-  fact/export leftovers, adapter canary/drift fixtures, external
-  KMS/vault provider wiring, and the RLS app-role switch remain deferred.
+- [x] Portal adapter canary/drift fixture check (F-ADM-06 slice):
+  bundled offline JSON fixtures replay apply forms through the guarded
+  dry-run state machine (no live portal access); admin endpoint
+  `POST /admin/portals/{id}/canary` persists results, auto-degrades active
+  adapters on selector drift, and audits the run; Admin page shows last
+  result/failure reasons + run button.
+- Next in Phase 2: consented account-creation flow (F-PORT-03), admin
+  feedback UI polish, per-environment feature flags, per-adapter ToS/legal
+  review (human gate for any live pilot — seeded adapters stay unreviewed),
+  hybrid/LLM recall, external KMS/vault provider wiring, and the RLS
+  app-role switch.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

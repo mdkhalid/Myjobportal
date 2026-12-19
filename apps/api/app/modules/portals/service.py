@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import urlparse
 from uuid import uuid4
 
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +33,7 @@ from app.integrations.vault import VaultError, VaultNotFoundError
 from app.modules.admin.audit import record_audit
 from app.modules.portals.schemas import (
     AdapterAdminOut,
+    AdapterCanaryOut,
     ConnectOut,
     ConsentOut,
     PortalAccountOut,
@@ -595,6 +597,26 @@ async def purge_expired_portal_sessions(
     return {"checked": len(rows), "purged": purged}
 
 
+def _adapter_admin_out(
+    base: PortalOut, adapter: PortalAdapter, account_count: int
+) -> AdapterAdminOut:
+    config = dict(adapter.config or {})
+    raw_tos = config.get("tos_review_status")
+    canary_out: AdapterCanaryOut | None = None
+    raw_canary = config.get("canary")
+    if isinstance(raw_canary, dict):
+        try:
+            canary_out = AdapterCanaryOut.model_validate(raw_canary)
+        except ValidationError:
+            canary_out = None
+    return AdapterAdminOut(
+        **base.model_dump(),
+        account_count=account_count,
+        tos_review_status=str(raw_tos) if raw_tos not in (None, "") else None,
+        canary=canary_out,
+    )
+
+
 async def list_adapters_admin(db: AsyncSession, admin: User) -> list[AdapterAdminOut]:
     require_admin(admin)
     adapters = await ensure_seed_adapters(db)
@@ -613,7 +635,7 @@ async def list_adapters_admin(db: AsyncSession, admin: User) -> list[AdapterAdmi
     for adapter in adapters:
         base = await _portal_out(db, admin, adapter)
         items.append(
-            AdapterAdminOut(**base.model_dump(), account_count=counts.get(str(adapter.id), 0))
+            _adapter_admin_out(base, adapter, counts.get(str(adapter.id), 0))
         )
     return items
 
@@ -642,4 +664,75 @@ async def set_adapter_status(
         select(func.count(PortalAccount.id)).where(PortalAccount.adapter_id == adapter.id)
     )
     base = await _portal_out(db, admin, adapter)
-    return AdapterAdminOut(**base.model_dump(), account_count=int(counts or 0))
+    return _adapter_admin_out(base, adapter, int(counts or 0))
+
+
+async def run_adapter_canary(
+    db: AsyncSession,
+    admin: User,
+    adapter_id: str,
+    ip: str | None = None,
+    *,
+    fixtures: dict[str, Any] | None = None,
+) -> AdapterAdminOut:
+    """Run offline fixture canary/drift checks for an adapter (F-ADM-06)."""
+    # Imported lazily: canary imports normalize_domain from this module.
+    from app.modules.portals.canary import run_canary
+
+    require_admin(admin)
+    adapter = await _adapter_by_id(db, adapter_id)
+    result = await run_canary(adapter, fixtures=fixtures)
+    ran_at = _now().isoformat()
+    config = dict(adapter.config or {})
+    config["canary"] = {
+        "status": result.status,
+        "ran_at": ran_at,
+        "fixture_version": result.fixture_version,
+        "adapter_version": result.adapter_version,
+        "failure_reasons": list(result.failure_reasons),
+        "checks": [
+            {"name": check.name, "ok": check.ok, "detail": check.detail}
+            for check in result.checks
+        ],
+    }
+    adapter.config = config
+
+    previous_status = adapter.status
+    new_status = previous_status
+    auto_degraded = False
+    if result.status == "drift_detected" and previous_status == "active":
+        adapter.status = "degraded"
+        new_status = "degraded"
+        auto_degraded = True
+
+    action = {
+        "passed": "adapter.canary_passed",
+        "drift_detected": "adapter.canary_drift_detected",
+        "unsupported": "adapter.canary_unsupported",
+    }.get(result.status, "adapter.canary_unsupported")
+    await record_audit(
+        db,
+        actor_id=str(admin.id),
+        action=action,
+        entity="portal_adapter",
+        entity_id=str(adapter.id),
+        metadata={
+            "domain": adapter.domain,
+            "canary_status": result.status,
+            "fixture_version": result.fixture_version,
+            "adapter_version": result.adapter_version,
+            "failure_reasons": list(result.failure_reasons),
+            "from_status": previous_status,
+            "to_status": new_status,
+            "auto_degraded": auto_degraded,
+        },
+        ip=ip,
+    )
+    await db.commit()
+    await db.refresh(adapter)
+
+    counts = await db.scalar(
+        select(func.count(PortalAccount.id)).where(PortalAccount.adapter_id == adapter.id)
+    )
+    base = await _portal_out(db, admin, adapter)
+    return _adapter_admin_out(base, adapter, int(counts or 0))

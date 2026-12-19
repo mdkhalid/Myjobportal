@@ -102,6 +102,24 @@ export function AdminPage() {
     onError: (err) => setMessage(err instanceof Error ? err.message : "Adapter update failed."),
   });
 
+  const canaryMutation = useMutation({
+    mutationFn: (id: string) => api.runAdapterCanary(id),
+    onSuccess: async (adapter) => {
+      await queryClient.invalidateQueries({ queryKey: ["admin-portals"] });
+      await queryClient.invalidateQueries({ queryKey: ["portals"] });
+      await queryClient.invalidateQueries({ queryKey: ["admin-audit"] });
+      const status = adapter.canary?.status;
+      if (status === "passed") {
+        setMessage(`Canary passed for ${adapter.name}.`);
+      } else if (status === "drift_detected") {
+        setMessage(`Canary drift detected for ${adapter.name} — active adapters are degraded.`);
+      } else {
+        setMessage(`Canary unsupported for ${adapter.name} (no bundled fixture).`);
+      }
+    },
+    onError: (err) => setMessage(err instanceof Error ? err.message : "Canary run failed."),
+  });
+
   const setOverrideMutation = useMutation({
     mutationFn: (args: { id: string; limit: number }) =>
       api.setUserQuota(args.id, { monthly_generation_limit: args.limit }),
@@ -933,6 +951,7 @@ export function AdminPage() {
                       {cap}
                     </span>
                   ))}
+                  <span className="chip">ToS: {adapter.tos_review_status ?? "unknown"}</span>
                 </div>
                 <label>
                   Status{" "}
@@ -951,6 +970,39 @@ export function AdminPage() {
                     ))}
                   </select>
                 </label>
+                <div>
+                  {adapter.canary ? (
+                    <>
+                      <p className="muted">
+                        Last canary: {adapter.canary.status}
+                        {adapter.canary.ran_at
+                          ? ` · ${new Date(adapter.canary.ran_at).toLocaleString()}`
+                          : ""}
+                        {adapter.canary.fixture_version
+                          ? ` · fixtures ${adapter.canary.fixture_version}`
+                          : ""}
+                      </p>
+                      {adapter.canary.failure_reasons.length > 0 ? (
+                        <ul>
+                          {adapter.canary.failure_reasons.map((reason) => (
+                            <li key={reason} className="error">
+                              {reason}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </>
+                  ) : (
+                    <p className="muted">No canary run recorded yet.</p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => canaryMutation.mutate(adapter.id)}
+                    disabled={canaryMutation.isPending}
+                  >
+                    {canaryMutation.isPending ? "Running canary…" : "Run canary (fixture dry-run)"}
+                  </button>
+                </div>
                 {adapter.status === "disabled" ? (
                   <p className="muted">Disabled: new attempts are blocked at the checklist.</p>
                 ) : null}
@@ -958,8 +1010,9 @@ export function AdminPage() {
             ))}
           </div>
           <p className="muted">
-            Canary dry-runs, drift detection, and per-adapter success metrics are deferred — see
-            the Phase 2/3 notes in docs.
+            Canary dry-runs replay bundled offline fixtures only (no live portal access). Drift
+            marks active adapters degraded and is audited; re-enable manually after a passing
+            canary. Per-adapter success/handoff metrics remain deferred to Phase 3.
           </p>
         </>
       )}

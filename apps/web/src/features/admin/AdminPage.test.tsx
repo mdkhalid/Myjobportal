@@ -17,9 +17,38 @@ const mocks = vi.hoisted(() => ({
       account: { status: "not_connected", last_used_at: null },
       consent_required: true,
       account_count: 2,
+      tos_review_status: "not_recorded",
+      canary: {
+        status: "passed",
+        ran_at: "2026-12-19T00:00:00Z",
+        fixture_version: "2026-12-19",
+        adapter_version: "1.0.0",
+        failure_reasons: [],
+        checks: [{ name: "job_board_apply:dry_run", ok: true, detail: "filled without submit" }],
+      },
     },
   ]),
   patchAdapterAdmin: vi.fn(async () => ({})),
+  runAdapterCanary: vi.fn(async () => ({
+    id: "adapter-1",
+    domain: "greenhouse.io",
+    name: "Greenhouse",
+    version: "1.0.0",
+    status: "active",
+    capabilities: ["apply"],
+    account: { status: "not_connected", last_used_at: null },
+    consent_required: true,
+    account_count: 2,
+    tos_review_status: "not_recorded",
+    canary: {
+      status: "passed",
+      ran_at: "2026-12-19T00:00:00Z",
+      fixture_version: "2026-12-19",
+      adapter_version: "1.0.0",
+      failure_reasons: [],
+      checks: [],
+    },
+  })),
   getAdminUsage: vi.fn(async () => ({
     period: {
       month: "2026-12",
@@ -151,6 +180,7 @@ vi.mock("../../lib/api", () => ({
   api: {
     listAdaptersAdmin: mocks.listAdaptersAdmin,
     patchAdapterAdmin: mocks.patchAdapterAdmin,
+    runAdapterCanary: mocks.runAdapterCanary,
     getAdminUsage: mocks.getAdminUsage,
     setUserQuota: mocks.setUserQuota,
     clearUserQuota: mocks.clearUserQuota,
@@ -188,6 +218,7 @@ beforeEach(() => {
   mocks.role = "admin";
   mocks.listAdaptersAdmin.mockClear();
   mocks.patchAdapterAdmin.mockClear();
+  mocks.runAdapterCanary.mockClear();
   mocks.getAdminUsage.mockClear();
   mocks.setUserQuota.mockClear();
   mocks.clearUserQuota.mockClear();
@@ -227,6 +258,17 @@ describe("AdminPage", () => {
     await waitFor(() =>
       expect(mocks.patchAdapterAdmin).toHaveBeenCalledWith("adapter-1", "disabled"),
     );
+  });
+
+  it("runs the offline fixture canary and shows last result", async () => {
+    renderPage();
+
+    expect(await screen.findByText(/last canary: passed/i)).toBeInTheDocument();
+    expect(screen.getByText(/ToS: not_recorded/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /run canary/i }));
+
+    await waitFor(() => expect(mocks.runAdapterCanary).toHaveBeenCalledWith("adapter-1"));
+    expect(await screen.findByText(/canary passed for greenhouse/i)).toBeInTheDocument();
   });
 
   it("renders the usage and cost dashboard for admins", async () => {

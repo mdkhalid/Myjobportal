@@ -21,6 +21,7 @@ from app.modules.portals.service import (
     list_portals,
     record_consent,
     revoke_portal,
+    run_adapter_canary,
     set_adapter_status,
 )
 from app.modules.users.router import get_current_user_obj
@@ -132,4 +133,16 @@ async def patch_adapter_endpoint(
 ) -> AdapterAdminOut:
     return await set_adapter_status(
         db, current_user, adapter_id, payload.status, ip=_client_ip(request)
+    )
+
+
+@admin_router.post("/{adapter_id}/canary", response_model=AdapterAdminOut)
+async def run_adapter_canary_endpoint(
+    adapter_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> AdapterAdminOut:
+    return await run_adapter_canary(
+        db, current_user, adapter_id, ip=_client_ip(request)
     )

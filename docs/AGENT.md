@@ -26,7 +26,7 @@ Browser worker execution landed after that list was written: guarded Playwright 
 
 Deferred, in dependency order: per-adapter ToS/legal review (seeded adapters record `tos_review_status: not_recorded` — the human gate for any live pilot); streaming live view (handoff is still API answers + `awaiting_user`); external KMS/vault providers (local_dev envelope vault + TTL/purge + Playwright storage_state consumption landed; `phase2_015`); LLM planner/rerank and hybrid vector recall behind the existing tool contracts; Postgres RLS enablement; consented de-identified global preference aggregates (no cross-user learning ships today).
 
-Rollout gates (§16): gate 1 (consent/audit before account creation) ✅; gate 2 (claim validator) ✅ Phase 1 (adversarial CI eval still to add); gate 3 (dry-run) ✅ deterministic filling (browser-fixture replay still to add); gates 4–6 (pilot allowlist) ⬜ not started.
+Rollout gates (§16): gate 1 (consent/audit before account creation) ✅; gate 2 (claim validator) ✅ Phase 1 (adversarial CI eval still to add); gate 3 (dry-run) ✅ deterministic filling + offline fixture browser-replay canary via `POST /admin/portals/{id}/canary` (no live portal access; F-ADM-06 slice); gates 4–6 (pilot allowlist) ⬜ not started.
 
 ## 2. Topology
 

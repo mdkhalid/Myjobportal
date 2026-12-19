@@ -1,0 +1,15 @@
+{
+  "domain": "ashbyhq.com",
+  "adapter_version": "1.0.0",
+  "fixture_version": "2026-12-19",
+  "recorded_from": "sanitized offline apply-form replay (no live portal access)",
+  "scenarios": [
+    {
+      "name": "job_board_apply",
+      "url": "https://jobs.ashbyhq.com/acme/abc123/apply",
+      "labels": ["full name", "email", "telephone", "city"],
+      "expected_fields": ["full_name", "email", "phone", "location"],
+      "text": "Apply for Backend Engineer. Full name Email Telephone City Submit application"
+    }
+  ]
+}

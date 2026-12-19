@@ -246,8 +246,25 @@ export interface ConnectOut {
   expires_at: string | null;
 }
 
+export interface AdapterCanaryCheckOut {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface AdapterCanaryOut {
+  status: string;
+  ran_at: string | null;
+  fixture_version: string | null;
+  adapter_version: string | null;
+  failure_reasons: string[];
+  checks: AdapterCanaryCheckOut[];
+}
+
 export interface AdapterAdminOut extends PortalOut {
   account_count: number;
+  tos_review_status: string | null;
+  canary: AdapterCanaryOut | null;
 }
 
 export interface FactOut {
@@ -953,6 +970,10 @@ export const api = {
     apiFetch<AdapterAdminOut>(`/api/v1/admin/portals/${adapterId}`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
+    }),
+  runAdapterCanary: (adapterId: string) =>
+    apiFetch<AdapterAdminOut>(`/api/v1/admin/portals/${adapterId}/canary`, {
+      method: "POST",
     }),
   // Notifications
   getNotificationPreferences: () =>

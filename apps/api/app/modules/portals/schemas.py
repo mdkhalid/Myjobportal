@@ -62,5 +62,22 @@ class AdapterAdminPatchRequest(BaseModel):
     status: str
 
 
+class AdapterCanaryCheckOut(BaseModel):
+    name: str
+    ok: bool
+    detail: str
+
+
+class AdapterCanaryOut(BaseModel):
+    status: str
+    ran_at: str | None = None
+    fixture_version: str | None = None
+    adapter_version: str | None = None
+    failure_reasons: list[str] = []
+    checks: list[AdapterCanaryCheckOut] = []
+
+
 class AdapterAdminOut(PortalOut):
     account_count: int = 0
+    tos_review_status: str | None = None
+    canary: AdapterCanaryOut | None = None
