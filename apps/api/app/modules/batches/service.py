@@ -47,6 +47,7 @@ from app.modules.generation.service import request_generation
 from app.modules.notifications.service import publish_event
 from app.modules.portals.service import has_consent, normalize_domain
 from app.modules.usage.service import enforce_daily_batch_cap, get_user_quotas
+from app.modules.feature_flags.service import get_environment_flag
 
 RUNNING_STAGES = {
     ApplyStage.generating_resume,
@@ -204,11 +205,9 @@ async def _portal_preflight(
         return [], []
     adapters = {
         str(adapter.domain): adapter
-        for adapter in (
-            await db.scalars(
-                select(PortalAdapter).where(PortalAdapter.domain.in_(domains))
-            )
-        ).all()
+        for adapter in (await db.scalars(
+            select(PortalAdapter).where(PortalAdapter.domain.in_(domains))
+        )).all()
     }
     consents_required: list[str] = []
     for domain in domains:
@@ -219,7 +218,13 @@ async def _portal_preflight(
             db, str(user.id), "portal_account", str(adapter.id)
         )
         apply_consent = await has_consent(db, str(user.id), "auto_apply", str(adapter.id))
-        if not (portal_consent and apply_consent):
+        # F-ADM-05: also check auto_create_accounts consent and account_creation flag
+        create_consent = await has_consent(
+            db, str(user.id), "auto_create_accounts", str(adapter.id)
+        )
+        creation_flag = await get_environment_flag(db, "account_creation")
+        create_enabled = creation_flag and creation_flag.enabled
+        if not (portal_consent and apply_consent and (create_consent or not create_enabled)):
             consents_required.append(domain)
     return domains, consents_required
 
