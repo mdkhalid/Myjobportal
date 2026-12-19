@@ -1,7 +1,9 @@
 import asyncio
+import os
 import sys
 import uuid
 
+from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.core.security import hash_password
 from app.db.models import PortalAccount, User, UserRole, UserStatus
@@ -130,6 +132,108 @@ async def main() -> int:
         _check(
             await has_consent(db, str(user.id), "memory_learning"),
             "memory_learning consent must read back",
+        )
+
+        # F-PORT-03: consented account creation requires capability, feature flag,
+        # and a distinct per-portal auto_create_accounts consent.
+        ashby = next(a for a in adapters if a.domain == "ashbyhq.com")
+        lever = next(a for a in adapters if a.domain == "lever.co")
+        try:
+            await connect_portal(
+                db,
+                user,
+                str(lever.id),
+                mode="create",
+                consent_version="create-2026-01",
+            )
+        except ApiError as exc:
+            _check(
+                exc.code == "ACCOUNT_CREATION_UNSUPPORTED",
+                f"expected unsupported, got {exc.code}",
+            )
+        else:
+            _check(False, "lever must not support account creation")
+
+        os.environ.pop("FEATURE_ACCOUNT_CREATION", None)
+        get_settings.cache_clear()
+        try:
+            await connect_portal(
+                db,
+                user,
+                str(ashby.id),
+                mode="create",
+                consent_version="create-2026-01",
+            )
+        except ApiError as exc:
+            _check(
+                exc.code == "ACCOUNT_CREATION_DISABLED",
+                f"expected account creation disabled, got {exc.code}",
+            )
+        else:
+            _check(False, "account creation flag off must fail closed")
+
+        os.environ["FEATURE_ACCOUNT_CREATION"] = "true"
+        get_settings.cache_clear()
+        await record_consent(
+            db,
+            user,
+            scope="portal_account",
+            version="2026-01",
+            granted=True,
+            adapter_id=str(ashby.id),
+        )
+        try:
+            await connect_portal(db, user, str(ashby.id), mode="create")
+        except ApiError as exc:
+            _check(
+                exc.code == "ACCOUNT_CREATION_CONSENT_REQUIRED",
+                f"expected distinct create consent required, got {exc.code}",
+            )
+        else:
+            _check(False, "create mode must require auto_create_accounts consent")
+
+        created = await connect_portal(
+            db,
+            user,
+            str(ashby.id),
+            mode="create",
+            account_creation_consent_version="create-2026-01",
+            login_identifier=f"new-{suffix}@example.com",
+        )
+        _check(
+            created.status == "pending_verification",
+            f"expected pending_verification, got {created.status}",
+        )
+        _check(created.verification_required, "create mode must flag verification required")
+        _check(
+            created.handoff_reason == "email_or_otp_verification",
+            f"unexpected handoff reason {created.handoff_reason}",
+        )
+        _check(
+            await has_consent(db, str(user.id), "auto_create_accounts", str(ashby.id)),
+            "auto_create_accounts consent must be recorded by create connect",
+        )
+        accounts_after = await list_portals(db, user)
+        ashby_after = next(p for p in accounts_after if p.id == str(ashby.id))
+        _check(
+            ashby_after.account.status == "pending_verification",
+            f"expected pending verification account, got {ashby_after.account.status}",
+        )
+        _check(
+            ashby_after.account_creation_enabled and ashby_after.account_creation_consent,
+            "portal readout must expose account creation availability/consent",
+        )
+
+        await revoke_portal(db, user, str(ashby.id))
+        _check(
+            not await has_consent(db, str(user.id), "auto_create_accounts", str(ashby.id)),
+            "revoke must also revoke auto_create_accounts consent",
+        )
+        revoked_after = await list_portals(db, user)
+        ashby_revoked = next(p for p in revoked_after if p.id == str(ashby.id))
+        _check(
+            ashby_revoked.account.status == "revoked",
+            f"expected revoked account, got {ashby_revoked.account.status}",
         )
 
     print("portals check ok")

@@ -156,6 +156,7 @@ class ApplyStage(str, enum.Enum):
 class ConsentScope(str, enum.Enum):
     portal_account = "portal_account"
     auto_apply = "auto_apply"
+    auto_create_accounts = "auto_create_accounts"
     memory_learning = "memory_learning"
     data_processing = "data_processing"
 

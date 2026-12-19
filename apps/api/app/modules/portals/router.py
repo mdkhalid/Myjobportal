@@ -65,6 +65,7 @@ async def connect_portal_endpoint(
         adapter_id,
         mode=payload.mode,
         consent_version=payload.consent_version,
+        account_creation_consent_version=payload.account_creation_consent_version,
         login_identifier=payload.login_identifier,
         ip=_client_ip(request),
     )

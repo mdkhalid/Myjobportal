@@ -36,6 +36,19 @@ function PortalCard({ portal }: { portal: PortalOut }) {
     onError: (err) => setMessage(errorMessage(err, "Connect failed.")),
   });
 
+  const createAccountMutation = useMutation({
+    mutationFn: () =>
+      api.connectPortal(portal.id, {
+        mode: "create",
+        login_identifier: loginIdentifier || null,
+      }),
+    onSuccess: async (out) => {
+      setResult(out);
+      await invalidate();
+    },
+    onError: (err) => setMessage(errorMessage(err, "Account creation handoff failed.")),
+  });
+
   const revokeMutation = useMutation({
     mutationFn: () => api.revokePortal(portal.id),
     onSuccess: async () => {
@@ -46,18 +59,19 @@ function PortalCard({ portal }: { portal: PortalOut }) {
   });
 
   const consentMutation = useMutation({
-    mutationFn: (granted: boolean) =>
+    mutationFn: (args: { scope: string; granted: boolean }) =>
       api.createConsent({
-        scope: "auto_apply",
+        scope: args.scope,
         adapter_id: portal.id,
-        version: CONSENT_VERSION,
-        granted,
+        version: consentVersion,
+        granted: args.granted,
       }),
     onSuccess: async () => invalidate(),
     onError: (err) => setMessage(errorMessage(err, "Consent update failed.")),
   });
 
   const connected = portal.account.status !== "not_connected" && portal.account.status !== "revoked";
+  const canCreateAccount = portal.capabilities.includes("create_account");
 
   return (
     <article className="card">
@@ -93,9 +107,11 @@ function PortalCard({ portal }: { portal: PortalOut }) {
       {result ? (
         <p className="notice" role="status">
           Connection {result.connection_id.slice(0, 8)}… is <strong>{result.status}</strong>.
-          {result.live_view_url
-            ? " Open the live view to finish sign-in."
-            : " The live view is not wired yet — finish sign-in on the portal itself, then reconnect. Credentials are never entered here."}
+          {result.status === "pending_verification"
+            ? " Complete email/OTP verification on the portal yourself. The agent never accepts terms, and this app never accepts passwords or OTP codes."
+            : result.live_view_url
+              ? " Open the live view to finish sign-in."
+              : " The live view is not wired yet — finish sign-in on the portal itself, then reconnect. Credentials are never entered here."}
         </p>
       ) : null}
 
@@ -132,7 +148,7 @@ function PortalCard({ portal }: { portal: PortalOut }) {
           type="button"
           className="button secondary small"
           disabled={consentMutation.isPending}
-          onClick={() => consentMutation.mutate(true)}
+          onClick={() => consentMutation.mutate({ scope: "auto_apply", granted: true })}
         >
           Grant auto-apply consent
         </button>
@@ -140,7 +156,7 @@ function PortalCard({ portal }: { portal: PortalOut }) {
           type="button"
           className="button secondary small"
           disabled={consentMutation.isPending}
-          onClick={() => consentMutation.mutate(false)}
+          onClick={() => consentMutation.mutate({ scope: "auto_apply", granted: false })}
         >
           Revoke auto-apply consent
         </button>
@@ -159,6 +175,63 @@ function PortalCard({ portal }: { portal: PortalOut }) {
         Auto-apply consent is necessary but not sufficient: real submissions also need a
         configured browser worker and a ToS-reviewed adapter.
       </p>
+
+      {canCreateAccount && portal.status === "active" ? (
+        <div>
+          <h4>Consented account creation</h4>
+          <p className="muted">
+            Account creation requires a distinct per-portal <code>auto_create_accounts</code>{" "}
+            consent in addition to <code>portal_account</code>. The agent never accepts terms
+            and never receives passwords or OTP codes — you complete email/OTP verification
+            yourself. Created accounts stay revocable at any time.
+          </p>
+          <div className="actions left">
+            <button
+              type="button"
+              className="button secondary small"
+              disabled={consentMutation.isPending}
+              onClick={() =>
+                consentMutation.mutate({ scope: "auto_create_accounts", granted: true })
+              }
+            >
+              Grant account-creation consent
+            </button>
+            <button
+              type="button"
+              className="button secondary small"
+              disabled={consentMutation.isPending}
+              onClick={() =>
+                consentMutation.mutate({ scope: "auto_create_accounts", granted: false })
+              }
+            >
+              Revoke account-creation consent
+            </button>
+            <button
+              type="button"
+              className="button small"
+              disabled={
+                !portal.account_creation_enabled ||
+                !portal.account_creation_consent ||
+                createAccountMutation.isPending
+              }
+              onClick={() => createAccountMutation.mutate()}
+            >
+              {createAccountMutation.isPending
+                ? "Starting account creation…"
+                : "Create account (verify yourself)"}
+            </button>
+          </div>
+          {!portal.account_creation_enabled ? (
+            <p className="muted">
+              Account creation is disabled on the server (FEATURE_ACCOUNT_CREATION=false).
+            </p>
+          ) : !portal.account_creation_consent ? (
+            <p className="muted">
+              Grant account-creation consent for this portal before starting the handoff.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </article>
   );
 }

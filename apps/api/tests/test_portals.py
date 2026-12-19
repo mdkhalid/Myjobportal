@@ -1,3 +1,4 @@
+from app.db.models import ConsentScope
 from app.modules.portals.service import DEFAULT_ADAPTERS, normalize_domain
 
 
@@ -14,3 +15,8 @@ def test_default_adapters_are_unique_pilot_domains() -> None:
     assert "greenhouse.io" in domains
     for adapter in DEFAULT_ADAPTERS:
         assert adapter["config"]["tos_review_status"] == "not_recorded"
+
+
+def test_auto_create_accounts_is_distinct_consent_scope() -> None:
+    assert ConsentScope.auto_create_accounts.value == "auto_create_accounts"
+    assert ConsentScope.auto_create_accounts is not ConsentScope.portal_account

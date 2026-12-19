@@ -290,10 +290,18 @@ pnpm build
   `POST /admin/portals/{id}/canary` persists results, auto-degrades active
   adapters on selector drift, and audits the run; Admin page shows last
   result/failure reasons + run button.
-- Next in Phase 2: consented account-creation flow (F-PORT-03), admin
-  feedback UI polish, per-environment feature flags, per-adapter ToS/legal
-  review (human gate for any live pilot — seeded adapters stay unreviewed),
-  hybrid/LLM recall, external KMS/vault provider wiring, and the RLS
-  app-role switch.
+- [x] Consented account-creation flow (F-PORT-03, migration `phase2_016`):
+  distinct per-portal `auto_create_accounts` consent + `portal_account`
+  consent, gated by adapter `create_account` capability and
+  `FEATURE_ACCOUNT_CREATION` (default off); API rejects credential/OTP
+  fields, parks created accounts at `pending_verification` with
+  user-completed email/OTP handoff (agent never accepts terms), stores only
+  worker vault refs, and revoke purges refs + denies both consents; Portals
+  page adds consent controls and handoff guidance.
+- Next in Phase 2: admin feedback UI polish, per-environment feature flags,
+  batch `auto_create_accounts` option/preflight + live-view verification
+  handoff for new accounts, per-adapter ToS/legal review (human gate for any
+  live pilot — seeded adapters stay unreviewed), hybrid/LLM recall, external
+  KMS/vault provider wiring, and the RLS app-role switch.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

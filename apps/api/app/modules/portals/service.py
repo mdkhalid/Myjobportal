@@ -49,7 +49,7 @@ from app.modules.portals.vault_store import (
 )
 
 ADAPTER_STATUSES = {"active", "degraded", "disabled"}
-ACCOUNT_STATUSES = {"active", "needs_login", "locked", "revoked"}
+ACCOUNT_STATUSES = {"active", "needs_login", "pending_verification", "locked", "revoked"}
 CAPABILITIES = {"apply", "create_account", "login", "guest_apply", "otp", "captcha"}
 
 # Pilot allowlist. ToS/legal review status is recorded honestly in config;
@@ -243,11 +243,22 @@ def _account_summary(account: PortalAccount | None) -> PortalAccountSummaryOut:
     )
 
 
+def _account_creation_enabled(adapter: PortalAdapter) -> bool:
+    return bool(
+        get_settings().feature_account_creation
+        and adapter.status == "active"
+        and "create_account" in list(adapter.capabilities or [])
+    )
+
+
 async def _portal_out(db: AsyncSession, user: User, adapter: PortalAdapter) -> PortalOut:
     account = await db.scalar(
         select(PortalAccount).where(
             PortalAccount.user_id == user.id, PortalAccount.adapter_id == adapter.id
         )
+    )
+    create_consent = await has_consent(
+        db, str(user.id), "auto_create_accounts", str(adapter.id)
     )
     return PortalOut(
         id=str(adapter.id),
@@ -258,6 +269,8 @@ async def _portal_out(db: AsyncSession, user: User, adapter: PortalAdapter) -> P
         capabilities=list(adapter.capabilities or []),
         account=_account_summary(account),
         consent_required="create_account" in list(adapter.capabilities or []),
+        account_creation_enabled=_account_creation_enabled(adapter),
+        account_creation_consent=create_consent,
     )
 
 
@@ -274,6 +287,7 @@ async def connect_portal(
     *,
     mode: str = "existing",
     consent_version: str | None = None,
+    account_creation_consent_version: str | None = None,
     login_identifier: str | None = None,
     ip: str | None = None,
 ) -> ConnectOut:
@@ -282,6 +296,57 @@ async def connect_portal(
     adapter = await _adapter_by_id(db, adapter_id)
     if adapter.status != "active":
         raise ApiError(409, "ADAPTER_DISABLED", "This portal adapter is not active.")
+
+    capabilities = list(adapter.capabilities or [])
+    if mode == "create":
+        if "create_account" not in capabilities:
+            raise ApiError(
+                409,
+                "ACCOUNT_CREATION_UNSUPPORTED",
+                "This portal adapter does not support account creation.",
+            )
+        if not get_settings().feature_account_creation:
+            raise ApiError(
+                409,
+                "ACCOUNT_CREATION_DISABLED",
+                "Account creation is disabled by the feature flag.",
+            )
+
+    has_portal_consent = bool(
+        consent_version
+        or await has_consent(db, str(user.id), "portal_account", str(adapter.id))
+    )
+    creation_consent_ok = True
+    if mode == "create":
+        creation_consent_ok = bool(
+            account_creation_consent_version
+            or await has_consent(
+                db, str(user.id), "auto_create_accounts", str(adapter.id)
+            )
+        )
+
+    # Validate every required consent before recording anything so a failed
+    # create attempt cannot leave partial consents behind.
+    if mode == "create" and not creation_consent_ok:
+        raise ApiError(
+            409,
+            "ACCOUNT_CREATION_CONSENT_REQUIRED",
+            "Record auto_create_accounts consent for this portal before creating an account.",
+        )
+    if not has_portal_consent:
+        raise ApiError(409, "CONSENT_REQUIRED", "Record portal_account consent before connecting.")
+
+    account = await db.scalar(
+        select(PortalAccount).where(
+            PortalAccount.user_id == user.id, PortalAccount.adapter_id == adapter.id
+        )
+    )
+    if mode == "create" and account is not None and account.status == "active":
+        raise ApiError(
+            409,
+            "ACCOUNT_ALREADY_ACTIVE",
+            "A portal account is already active; use existing mode to reconnect.",
+        )
 
     if consent_version:
         await record_consent(
@@ -294,26 +359,31 @@ async def connect_portal(
             ip=ip,
             commit=False,
         )
-    elif not await has_consent(db, str(user.id), "portal_account", str(adapter.id)):
-        raise ApiError(409, "CONSENT_REQUIRED", "Record portal_account consent before connecting.")
-
-    account = await db.scalar(
-        select(PortalAccount).where(
-            PortalAccount.user_id == user.id, PortalAccount.adapter_id == adapter.id
+    if mode == "create" and account_creation_consent_version:
+        await record_consent(
+            db,
+            user,
+            scope="auto_create_accounts",
+            version=account_creation_consent_version,
+            granted=True,
+            adapter_id=str(adapter.id),
+            ip=ip,
+            commit=False,
         )
-    )
+
+    next_status = "pending_verification" if mode == "create" else "needs_login"
     if account is None:
         account = PortalAccount(
             id=str(uuid4()),
             user_id=str(user.id),
             adapter_id=str(adapter.id),
             login_identifier=login_identifier,
-            status="needs_login",
+            status=next_status,
             consented_at=_now(),
         )
         db.add(account)
     else:
-        account.status = "needs_login"
+        account.status = next_status
         account.consented_at = _now()
         if login_identifier is not None:
             account.login_identifier = login_identifier
@@ -324,6 +394,12 @@ async def connect_portal(
         status=str(account.status),
         live_view_url=None,
         expires_at=None,
+        verification_required=mode == "create",
+        handoff_reason=(
+            "email_or_otp_verification"
+            if mode == "create"
+            else None
+        ),
     )
 
 
@@ -355,6 +431,17 @@ async def revoke_portal(
         ip=ip,
         commit=False,
     )
+    if await has_consent(db, str(user.id), "auto_create_accounts", str(adapter.id)):
+        await record_consent(
+            db,
+            user,
+            scope="auto_create_accounts",
+            version="revoked",
+            granted=False,
+            adapter_id=str(adapter.id),
+            ip=ip,
+            commit=False,
+        )
     await db.commit()
 
 

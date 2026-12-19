@@ -9,12 +9,12 @@ Base URL: `/api/v1` · Content type: `application/json` (except uploads/SSE) · 
 > | Matching agent | `POST /agent/match-runs` (201, synchronous deterministic run; halts `awaiting_user` with clarification requests instead of guessing), `GET /agent/match-runs[/{id}]` (audit steps), `GET /agent/clarifications?status=`, `POST /agent/clarifications/{id}/answer`, `GET /matches/skill-gaps` | LLM planner/rerank and hybrid vector recall (deterministic loop behind the same tools) |
 > | Batches | `POST /batches` (201 draft + `preflight` with portals/consent lists + quota readout + embedded `items`; `402 QUOTA_EXCEEDED` when remaining quota cannot cover accepted items), `GET /batches[/{id}]`, `POST /{id}/start|resume` (200, runs inline), `pause` (draft/queued only), `cancel`, `POST /{id}/items/{item_id}/retry`, `GET /{id}/stream` (snapshot + `batch.*` events) | No `GET /{id}/items` (items are embedded); apply stages after `generated` not executed (no browser worker); execution is inline, not `202` background; estimated cost $0/item (deterministic local generation) |
 > | Apply & handoff | `POST /agent/apply/attempts` `{batch_id, item_id, dry_run}`, `GET /agent/apply/attempts/{id}`, `POST /batches/{id}/handoff/{item_id}` `{answers, consent_to_reuse_answers}`; browser evidence `{browser: {outcome, blocker, confirmation_hash, final_url, steps, screenshot_key}}` | Streaming live view not wired (handoff is API answers + `awaiting_user`); sensitive values are refused (`422`) instead of forwarded. Real runs need the browser worker configured (`FEATURE_BROWSER_WORKER` + optional `browser` extra), a ToS-**reviewed** adapter, and `auto_apply` consent — otherwise they park at `awaiting_user` (`browser_worker_not_configured`) or fail the checklist (`adapter_tos_not_reviewed`). Only explicit confirmations count as `submitted` |
-> | Portals & consent | `GET /portals` (bare list; `id`, nested `account.status`), `POST /portals/{id}/connect` (202, `live_view_url: null`), `GET /portals/accounts` (incl. `session_expires_at`), `DELETE /portals/{id}` (purges envelope vault blobs), `POST/GET /consents`, admin `GET/PATCH /admin/portals` + `POST /admin/portals/{id}/canary` (offline fixture dry-run; exposes `tos_review_status` + persisted `canary`); envelope vault + TTL/revoke/purge hooks (F-PORT-06) | Live view wired single-node; `create` mode does not yet require a distinct `auto_create_accounts` consent (account creation deferred); admin paths are `/admin/portals`, not `/admin/adapters`; canary is fixture-only (no live portal access), external drift alerts/per-adapter metrics deferred; external KMS/vault providers deferred (local_dev Playwright storage_state consumption landed, fixture-tested) |
+> | Portals & consent | `GET /portals` (bare list; `id`, nested `account.status`, `account_creation_enabled`, `account_creation_consent`), `POST /portals/{id}/connect` (202, `live_view_url: null`; `mode=create` gated by capability + `FEATURE_ACCOUNT_CREATION` + both `portal_account` and per-portal `auto_create_accounts` consent, parks `pending_verification` with `verification_required`/`handoff_reason`; credential/OTP fields rejected `422`), `GET /portals/accounts` (incl. `session_expires_at`), `DELETE /portals/{id}` (purges vault blobs + denies both consents), `POST/GET /consents`, admin `GET/PATCH /admin/portals` + `POST /admin/portals/{id}/canary` (offline fixture dry-run; exposes `tos_review_status` + persisted `canary`); envelope vault + TTL/revoke/purge hooks (F-PORT-06) | Live view wired single-node for apply attempts; live-view-driven email/OTP verification for new accounts and batch `auto_create_accounts` option/preflight remain deferred (user completes verification portal-side; agent never accepts terms); admin paths are `/admin/portals`, not `/admin/adapters`; canary is fixture-only (no live portal access), external drift alerts/per-adapter metrics deferred; external KMS/vault providers deferred (local_dev Playwright storage_state consumption landed, fixture-tested) |
 > | Memory | Facts/answers CRUD + confirm + forget + provenance + `POST /memory/facts/sync`; answers ranked by deterministic token similarity; preference learning (`GET /memory/preferences`, `POST /memory/preferences/toggle`, `DELETE /memory/preferences`) feeding a capped ±15pt adjustment in matching/agent scores; async export `POST /memory/export` (202) + `GET /memory/export/{task_id}` status + owner-only ZIP download (7-day expiry, inline execution per house pattern) | Embeddings are stored null until an embedding provider exists; no global de-identified learning aggregates; expired-export object cleanup deferred |
 > | Usage & quotas | `GET /usage/me` (period `totals`, `quotas` map of used/limit/remaining/percent/warning/exceeded/reset_at, 14-day `daily`, `notes`); admin `GET /admin/llm/usage` (totals, budget, by_model, by_purpose, top_users, overrides), `POST /admin/users/{id}/quota` `{overrides}`, `DELETE /admin/users/{id}/quota`; new generations/applications over the monthly quota and new batches over the daily cap return `402 QUOTA_EXCEEDED` | Deterministic local cost is $0/null tokens; browser spend and per-adapter live submission caps are unmetered; cache-hit rate and anomaly alerts are deferred; admin-wide reads use the owner connection (RLS FORCE/app-role switch pending) |
 > | Admin audit & break-glass | `GET /admin/consents` (history filters), `GET /admin/audit-logs`, `GET /admin/agent/runs[/{id}]`, `GET /admin/batches[/{id}]`, `GET/POST/PATCH/DELETE /admin/sources` (config CRUD + metrics), `POST/GET /admin/break-glass` + revoke, `GET /admin/users/{id}/memory` (break-glass gated, audited); AdminPage console sections | Audit rows are actor-scoped under RLS (cross-admin visibility needs the privileged route at app-role cutover); `GET /admin/users?q=` lookup remains deferred |
 >
-> New error codes in use: `AGENT_JOB_NOT_RETRIEVED`, `AGENT_STEP_BUDGET`, `PORTAL_NOT_ALLOWLISTED`, `CONSENT_REQUIRED`, `ADAPTER_DISABLED`, `BATCH_BUDGET_EXCEEDED`, `QUOTA_EXCEEDED` (402), `EXPORT_NOT_READY` (409), `EXPORT_EXPIRED` (410), `BREAK_GLASS_REQUIRED`/`BREAK_GLASS_EXPIRED`/`BREAK_GLASS_REVOKED` (403), `SOURCE_EXISTS` (409).
+> New error codes in use: `AGENT_JOB_NOT_RETRIEVED`, `AGENT_STEP_BUDGET`, `PORTAL_NOT_ALLOWLISTED`, `CONSENT_REQUIRED`, `ADAPTER_DISABLED`, `ACCOUNT_CREATION_UNSUPPORTED`, `ACCOUNT_CREATION_DISABLED`, `ACCOUNT_CREATION_CONSENT_REQUIRED`, `ACCOUNT_ALREADY_ACTIVE`, `BATCH_BUDGET_EXCEEDED`, `QUOTA_EXCEEDED` (402), `EXPORT_NOT_READY` (409), `EXPORT_EXPIRED` (410), `BREAK_GLASS_REQUIRED`/`BREAK_GLASS_EXPIRED`/`BREAK_GLASS_REVOKED` (403), `SOURCE_EXISTS` (409).
 
 ## 1. Conventions
 
@@ -400,23 +400,29 @@ SSE is preferred; poll `GET /batches/{id}` and `/items` as fallback.
 ```json
 {
   "items": [{
-    "adapter_id": "...", "domain": "greenhouse.io", "name": "Greenhouse",
+    "id": "...", "domain": "ashbyhq.com", "name": "Ashby",
+    "version": "1.0.0",
     "status": "active",
-    "capabilities": ["apply", "create_account", "login", "guest_apply", "otp"],
-    "account": { "status": "not_connected" },
-    "consent_required": true
+    "capabilities": ["apply", "create_account", "login", "guest_apply"],
+    "account": { "status": "not_connected", "last_used_at": null },
+    "consent_required": true,
+    "account_creation_enabled": true,
+    "account_creation_consent": false
   }]
 }
 ```
+`account_creation_enabled` is true only when the adapter has `create_account`, is `active`, and `FEATURE_ACCOUNT_CREATION=true`; `account_creation_consent` is the latest per-portal `auto_create_accounts` consent state.
 
 ### POST `/portals/{adapter_id}/connect`
 ```json
-{ "mode": "existing", "consent_version": "2026-01" }
+{ "mode": "create", "consent_version": "2026-01", "account_creation_consent_version": "2026-01", "login_identifier": "you@example.com" }
 ```
-`mode`: `existing` (user has an account) or `create` (agent may create one, requires `auto_create_accounts` consent). Returns `202` with `{ "connection_id": "...", "live_view_url": "...", "expires_at": "..." }` for completing login/verification. Credentials are never accepted by this endpoint; the user completes them in the isolated live view.
+`mode`: `existing` (user has an account) or `create` (consented account creation). `create` requires all of: adapter declares `create_account`, `FEATURE_ACCOUNT_CREATION=true`, `portal_account` consent, and per-portal `auto_create_accounts` consent (pass versions to record both atomically, or grant via `/consents` first). Failure codes: `409 ACCOUNT_CREATION_UNSUPPORTED`, `409 ACCOUNT_CREATION_DISABLED`, `409 ACCOUNT_CREATION_CONSENT_REQUIRED`, `409 CONSENT_REQUIRED`, `409 ADAPTER_DISABLED`, `409 ACCOUNT_ALREADY_ACTIVE`. Unknown/credential fields (e.g. password, OTP, CAPTCHA token, credentials) are rejected `422` and never stored. Returns `202` with `{connection_id, status, live_view_url, expires_at, verification_required, handoff_reason}`. `create` parks the account at `pending_verification` (`verification_required: true`, `handoff_reason: "email_or_otp_verification"`, `live_view_url: null`); the user completes email/OTP verification on the portal and the agent never accepts terms. Credentials are never accepted by this API; only worker-only vault hooks store encrypted session/credential refs.
 
-### GET `/portals/accounts` → connected accounts with status (`active|needs_login|locked|revoked`), `has_credentials`, `session_expires_at`, and last used.
-### DELETE `/portals/{adapter_id}` → `204`; revokes vault material and sessions.
+### GET `/portals/accounts` → connected accounts with status (`active|needs_login|pending_verification|locked|revoked`), `has_credentials`, `session_expires_at`, and last used.
+### DELETE `/portals/{adapter_id}` → `204`; revokes vault material and sessions and denies both `portal_account` and `auto_create_accounts` consent.
+
+> **Consented account creation (F-PORT-03, migration `phase2_016`):** `auto_create_accounts` is a distinct per-portal consent scope on `consentscope`; it never substitutes for `portal_account`/`auto_apply` and is recorded with version + IP. Accounts created through the handoff remain `pending_verification` until the browser worker saves a vault-encrypted session; they can be revoked at any time, which purges vault refs and flips both consents to denied. Live-view-driven verification and batch-level `auto_create_accounts` options remain deferred; the feature flag defaults off.
 
 > **Vault & session reuse (F-PORT-06):** credential/session secrets are envelope-encrypted (AES-256-GCM per-record DEK wrapped by the provider KEK) via `app/integrations/vault` (`local_dev` provider; `VAULT_PROVIDER=aws_kms|vault` fails closed until wired). Postgres stores only opaque `vault://local_dev/<id>` refs in `credential_ref`/`session_ref` plus `session_expires_at` (default TTL `PORTAL_SESSION_TTL_SECONDS=3600`). API endpoints still never accept credentials; worker-only service hooks (`save_portal_credential`, `save_portal_session`, `load_portal_credential`, `load_portal_session`) decrypt inside the worker for one owned apply attempt (scope binds user/account/adapter), expired sessions are cleared on load and by the hourly ARQ cron `purge_portal_sessions_task`, and revoke deletes both vault blobs. For real browser runs, `apply_service` loads a stored session (fail-closed on vault errors), passes Playwright `storage_state` into the guarded driver context, and re-saves refreshed storage state after the run (evidence `session_reused`/`session_saved`); fixture-tested, no live pilot.
 
@@ -424,7 +430,7 @@ SSE is preferred; poll `GET /batches/{id}` and `/items` as fallback.
 ```json
 { "scope": "portal_account", "adapter_id": "...", "version": "2026-01" }
 ```
-`201` → consent record `{id, scope, adapter_id, granted, version, created_at}`. Scopes: `portal_account`, `auto_apply`, `memory_learning`, `data_processing`.
+`201` → consent record `{id, scope, adapter_id, granted, version, created_at}`. Scopes: `portal_account`, `auto_apply`, `auto_create_accounts`, `memory_learning`, `data_processing`.
 
 ### GET `/consents` → current consent state per scope/portal.
 

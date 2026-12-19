@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PortalAccountSummaryOut(BaseModel):
@@ -15,6 +15,8 @@ class PortalOut(BaseModel):
     capabilities: list[str] = []
     account: PortalAccountSummaryOut
     consent_required: bool = True
+    account_creation_enabled: bool = False
+    account_creation_consent: bool = False
 
 
 class PortalAccountOut(BaseModel):
@@ -30,8 +32,13 @@ class PortalAccountOut(BaseModel):
 
 
 class ConnectRequest(BaseModel):
+    # Credentials (passwords, OTP codes, CAPTCHA tokens) are never accepted
+    # by this API; unknown fields are rejected rather than silently ignored.
+    model_config = ConfigDict(extra="forbid")
+
     mode: str = "existing"
     consent_version: str | None = None
+    account_creation_consent_version: str | None = None
     login_identifier: str | None = None
 
 
@@ -40,6 +47,8 @@ class ConnectOut(BaseModel):
     status: str
     live_view_url: str | None = None
     expires_at: str | None = None
+    verification_required: bool = False
+    handoff_reason: str | None = None
 
 
 class ConsentCreateRequest(BaseModel):

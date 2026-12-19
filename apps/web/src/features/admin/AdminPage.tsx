@@ -7,7 +7,14 @@ import { api, type AdminSourceOut } from "../../lib/api";
 const ADAPTER_STATUSES = ["active", "degraded", "disabled"] as const;
 const SOURCE_TYPES = ["api", "rss", "ats", "manual"] as const;
 
-const CONSENT_SCOPES = ["", "portal_account", "auto_apply", "memory_learning", "data_processing"] as const;
+const CONSENT_SCOPES = [
+  "",
+  "portal_account",
+  "auto_apply",
+  "auto_create_accounts",
+  "memory_learning",
+  "data_processing",
+] as const;
 
 function shortId(value: string | null | undefined): string {
   if (!value) return "—";

@@ -216,6 +216,8 @@ export interface PortalOut {
   capabilities: string[];
   account: { status: string; last_used_at: string | null };
   consent_required: boolean;
+  account_creation_enabled: boolean;
+  account_creation_consent: boolean;
 }
 
 export interface PortalAccountOut {
@@ -244,6 +246,8 @@ export interface ConnectOut {
   status: string;
   live_view_url: string | null;
   expires_at: string | null;
+  verification_required: boolean;
+  handoff_reason: string | null;
 }
 
 export interface AdapterCanaryCheckOut {
@@ -952,10 +956,24 @@ export const api = {
   // Portals & consents
   listPortals: () => apiFetch<PortalOut[]>("/api/v1/portals"),
   listPortalAccounts: () => apiFetch<PortalAccountOut[]>("/api/v1/portals/accounts"),
-  connectPortal: (adapterId: string, payload: { mode?: string; consent_version?: string | null; login_identifier?: string | null }) =>
+  connectPortal: (
+    adapterId: string,
+    payload: {
+      mode?: string;
+      consent_version?: string | null;
+      account_creation_consent_version?: string | null;
+      login_identifier?: string | null;
+    },
+  ) =>
     apiFetch<ConnectOut>(`/api/v1/portals/${adapterId}/connect`, {
       method: "POST",
-      body: JSON.stringify({ mode: "existing", consent_version: null, login_identifier: null, ...payload }),
+      body: JSON.stringify({
+        mode: "existing",
+        consent_version: null,
+        account_creation_consent_version: null,
+        login_identifier: null,
+        ...payload,
+      }),
     }),
   revokePortal: (adapterId: string) =>
     apiFetch<void>(`/api/v1/portals/${adapterId}`, { method: "DELETE" }),
