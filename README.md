@@ -298,10 +298,20 @@ pnpm build
   user-completed email/OTP handoff (agent never accepts terms), stores only
   worker vault refs, and revoke purges refs + denies both consents; Portals
   page adds consent controls and handoff guidance.
-- Next in Phase 2: admin feedback UI polish, per-environment feature flags,
-  batch `auto_create_accounts` option/preflight + live-view verification
-  handoff for new accounts, per-adapter ToS/legal review (human gate for any
-  live pilot — seeded adapters stay unreviewed), hybrid/LLM recall, external
+- [x] Admin feedback insights (F-MATCH-05 slice): `GET /api/v1/admin/feedback/summary`
+  (`limit` 1-50) adds top applied companies alongside saved/dismissed
+  aggregates; Admin console Match feedback card adds a per-list limit selector,
+  refresh, empty state, three company leaderboards, and a recent-signals feed
+  with action chips, short ids, weights, and timestamps.
+- [x] Admin feedback insights (F-MATCH-05 slice): `GET /api/v1/admin/feedback/summary`
+  (`limit` 1-50) adds top applied companies alongside saved/dismissed
+  aggregates; Admin console Match feedback card adds a per-list limit selector,
+  refresh, empty state, three company leaderboards, and a recent-signals feed
+  with action chips, short ids, weights, and timestamps.
+- Next in Phase 2: per-environment feature flags, batch `auto_create_accounts`
+  option/preflight + live-view verification handoff for new accounts, admin
+  usage date/purpose filters, per-adapter ToS/legal review (human gate for any
+  live pilot - seeded adapters stay unreviewed), hybrid/LLM recall, external
   KMS/vault provider wiring, and the RLS app-role switch.
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

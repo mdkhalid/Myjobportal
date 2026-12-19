@@ -91,6 +91,14 @@ async def main() -> None:
                     weight=-1.0,
                     features={"company": "Globex"},
                 ),
+                PreferenceSignal(
+                    user_id=user.id,
+                    job_id=job.id,
+                    action="applied",
+                    weight=1.0,
+                    features={"company": f"Initech-{suf}", "title": "Backend Engineer"},
+                    created_at=now + timedelta(seconds=30),
+                ),
             ]
         )
         await db.commit()
@@ -268,9 +276,10 @@ async def main() -> None:
         )
 
         summary = await get_feedback_summary(db, admin, limit=10)
-        actions = {t.action for t in summary.totals}
+        actions = {t.action: t.count for t in summary.totals}
         _check("saved" in actions, "saved feedback missing")
         _check("dismissed" in actions, "dismissed feedback missing")
+        _check(actions.get("applied", 0) >= 1, "applied feedback missing")
         _check(
             any(c.company == "Acme" for c in summary.top_saved_companies),
             "top saved missing",
@@ -279,6 +288,52 @@ async def main() -> None:
             any(c.company == "Globex" for c in summary.top_dismissed_companies),
             "top dismissed missing",
         )
+        _check(
+            any(
+                c.company == f"Initech-{suf}" and c.count >= 1
+                for c in summary.top_applied_companies
+            ),
+            "top applied company missing",
+        )
+        _check(
+            len(summary.recent_signals) <= 10,
+            "recent signals must respect limit",
+        )
+        _check(
+            bool(summary.recent_signals)
+            and {
+                "id",
+                "user_id",
+                "job_id",
+                "action",
+                "weight",
+                "company",
+                "created_at",
+            }
+            <= set(summary.recent_signals[0]),
+            f"recent signal shape incomplete: {summary.recent_signals[:1]}",
+        )
+        _check(
+            summary.recent_signals[0]["company"] == f"Initech-{suf}"
+            and summary.recent_signals[0]["action"] == "applied",
+            f"newest signal should be first: {summary.recent_signals[0]}",
+        )
+
+        limited = await get_feedback_summary(db, admin, limit=1)
+        _check(
+            len(limited.top_saved_companies) <= 1
+            and len(limited.top_dismissed_companies) <= 1
+            and len(limited.top_applied_companies) <= 1
+            and len(limited.recent_signals) == 1,
+            "limit must bound every feedback list",
+        )
+
+        try:
+            await get_feedback_summary(db, user)
+        except ApiError as exc:
+            _check(exc.status_code == 403, "non-admin feedback summary must be 403")
+        else:
+            raise AssertionError("non-admin feedback summary must fail")
 
         print("admin sources feedback check ok")
 

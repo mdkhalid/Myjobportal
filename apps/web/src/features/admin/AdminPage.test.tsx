@@ -138,10 +138,11 @@ const mocks = vi.hoisted(() => ({
   listAdminSources: vi.fn(async (): Promise<any[]> => []),
   patchAdminSource: vi.fn(async () => ({})),
   syncAdminSource: vi.fn(async () => ({})),
-  getAdminFeedbackSummary: vi.fn(async () => ({
+  getAdminFeedbackSummary: vi.fn(async (): Promise<any> => ({
     totals: [],
     top_saved_companies: [],
     top_dismissed_companies: [],
+    top_applied_companies: [],
     recent_signals: [],
   })),
   createBreakGlass: vi.fn(async () => ({
@@ -237,6 +238,14 @@ beforeEach(() => {
   mocks.getBreakGlassMemory.mockClear();
   mocks.getAdminAgentRun.mockClear();
   mocks.getAdminBatch.mockClear();
+  mocks.getAdminFeedbackSummary.mockReset();
+  mocks.getAdminFeedbackSummary.mockResolvedValue({
+    totals: [],
+    top_saved_companies: [],
+    top_dismissed_companies: [],
+    top_applied_companies: [],
+    recent_signals: [],
+  });
 });
 
 describe("AdminPage", () => {
@@ -396,6 +405,53 @@ describe("AdminPage", () => {
     await waitFor(() => expect(mocks.getAdminAgentRun).toHaveBeenCalledWith("run-1"));
     expect(await screen.findByText(/search_jobs/)).toBeInTheDocument();
     expect(screen.getByText(/hashes only/i)).toBeInTheDocument();
+  });
+
+  it("shows the empty feedback state without signal tables", async () => {
+    renderPage();
+
+    expect(
+      await screen.findByText(/no feedback yet\. saved, dismissed, viewed and applied/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/top applied companies/i)).not.toBeInTheDocument();
+    await waitFor(() => expect(mocks.getAdminFeedbackSummary).toHaveBeenCalledWith(10));
+  });
+
+  it("renders feedback aggregates and recent signals and changes the limit", async () => {
+    mocks.getAdminFeedbackSummary.mockResolvedValue({
+      totals: [
+        { action: "saved", count: 4 },
+        { action: "applied", count: 2 },
+      ],
+      top_saved_companies: [{ company: "Acme", count: 3 }],
+      top_dismissed_companies: [{ company: "Globex", count: 1 }],
+      top_applied_companies: [{ company: "Initech", count: 2 }],
+      recent_signals: [
+        {
+          id: "sig-1",
+          user_id: "11111111-1111-1111-1111-111111111111",
+          job_id: "22222222-2222-2222-2222-222222222222",
+          action: "applied",
+          weight: 1,
+          company: "Initech",
+          created_at: "2026-12-19T10:00:00Z",
+        },
+      ],
+    });
+    renderPage();
+
+    expect(await screen.findByText(/top applied companies/i)).toBeInTheDocument();
+    expect(screen.getByText("Acme (3)")).toBeInTheDocument();
+    expect(screen.getByText("Globex (1)")).toBeInTheDocument();
+    expect(screen.getByText("Initech (2)")).toBeInTheDocument();
+    expect(screen.getByText("applied: 2")).toBeInTheDocument();
+    expect(screen.getByText(/job 22222222/)).toBeInTheDocument();
+    expect(screen.getByText(/weight 1\.00/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/feedback signal limit/i), {
+      target: { value: "25" },
+    });
+    await waitFor(() => expect(mocks.getAdminFeedbackSummary).toHaveBeenLastCalledWith(25));
   });
 
   it("creates a break-glass grant and inspects memory under it", async () => {

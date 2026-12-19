@@ -161,4 +161,5 @@ class AdminFeedbackSummaryOut(BaseModel):
     totals: list[AdminFeedbackAggregateOut] = []
     top_saved_companies: list[AdminFeedbackTopCompanyOut] = []
     top_dismissed_companies: list[AdminFeedbackTopCompanyOut] = []
+    top_applied_companies: list[AdminFeedbackTopCompanyOut] = []
     recent_signals: list[dict[str, Any]] = []

@@ -554,7 +554,7 @@ Polling fallback:
 | PATCH | `/admin/sources/{id}` | update source (**implemented**: `name`/`type`/`enabled`/`config`; duplicate name `409`; audited `source.updated`) |
 | DELETE | `/admin/sources/{id}` | delete source (**implemented**: 204; jobs survive with `source_id = null`; audited `source.deleted`) |
 | POST | `/admin/sources/{id}/sync` | trigger ingest (**implemented**: wraps existing adapter ingest, records `source.synced`/`source.sync_failed` audit + last_error; 409 when disabled) |
-| GET | `/admin/feedback/summary` | match-feedback aggregates (**implemented**: action totals, top saved/dismissed companies, recent signals) |
+| GET | `/admin/feedback/summary?limit=` | match-feedback aggregates (**implemented**: action totals, top saved/dismissed/applied companies, recent signal feed with user/job ids + weight + timestamp, admin-only; `limit` 1-50 default 10 bounds every list) |
 | GET | `/admin/tasks` / `/admin/tasks/{id}` | task monitor + detail (**implemented**: `status`/`task_name`/`user_id` filters, admin-only) |
 | POST | `/admin/tasks/{id}/replay` | replay failed/dead task (**implemented**: allowlisted idempotent `parse_resume` handler, 409 state/type guards, `payload.replays` audit; unsupported types `REPLAY_UNSUPPORTED`) |
 | GET | `/admin/llm/usage` | cost/tokens dashboard (**implemented**: totals, by model/purpose, top users, budget, overrides; `from/to/group_by` filters not yet supported) |

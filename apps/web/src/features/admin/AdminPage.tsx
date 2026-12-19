@@ -184,6 +184,7 @@ export function AdminPage() {
   const [sourceType, setSourceType] = useState<string>("api");
   const [sourceRateLimit, setSourceRateLimit] = useState("");
   const [sourceMaxItems, setSourceMaxItems] = useState("");
+  const [feedbackLimit, setFeedbackLimit] = useState(10);
   const [sourceMapping, setSourceMapping] = useState("");
 
   const consentsQuery = useQuery({
@@ -218,8 +219,8 @@ export function AdminPage() {
     enabled: isAdmin,
   });
   const feedbackQuery = useQuery({
-    queryKey: ["admin-feedback"],
-    queryFn: () => api.getAdminFeedbackSummary(),
+    queryKey: ["admin-feedback", feedbackLimit],
+    queryFn: () => api.getAdminFeedbackSummary(feedbackLimit),
     enabled: isAdmin,
   });
   const batchQuery = useQuery({
@@ -767,36 +768,109 @@ export function AdminPage() {
 
           <h2>Match feedback</h2>
           <p className="muted">Aggregated save/dismiss/apply feedback signals (F-MATCH-05).</p>
+          <div
+            className="row"
+            style={{ gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}
+          >
+            <label>
+              Signals per list
+              <select
+                aria-label="Feedback signal limit"
+                value={feedbackLimit}
+                onChange={(e) => setFeedbackLimit(Number(e.target.value))}
+              >
+                {[5, 10, 25, 50].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="button secondary small"
+              onClick={() => {
+                void queryClient.invalidateQueries({ queryKey: ["admin-feedback"] });
+              }}
+            >
+              Refresh feedback
+            </button>
+          </div>
           {feedbackQuery.isLoading ? <p className="muted">Loading feedback?</p> : null}
           {feedbackQuery.isError ? <p className="error">Could not load feedback summary.</p> : null}
           {feedbackQuery.data ? (
             <div className="card">
-              <div className="row" style={{ gap: "1rem", flexWrap: "wrap" }}>
-                {feedbackQuery.data.totals.map((t) => (
-                  <span key={t.action} className="chip">{t.action}: {t.count}</span>
-                ))}
-                {feedbackQuery.data.totals.length === 0 ? <span className="muted">No feedback yet.</span> : null}
-              </div>
-              <div className="row" style={{ gap: "2rem", marginTop: "0.75rem", alignItems: "flex-start", flexWrap: "wrap" }}>
-                <div>
-                  <strong>Top saved companies</strong>
-                  <ul>
-                    {feedbackQuery.data.top_saved_companies.map((c) => (
-                      <li key={c.company}>{c.company} ({c.count})</li>
+              {feedbackQuery.data.totals.length === 0 ? (
+                <p className="muted">
+                  No feedback yet. Saved, dismissed, viewed and applied match signals will
+                  appear here.
+                </p>
+              ) : (
+                <>
+                  <div className="row" style={{ gap: "1rem", flexWrap: "wrap" }}>
+                    {feedbackQuery.data.totals.map((t) => (
+                      <span key={t.action} className="chip">
+                        {t.action}: {t.count}
+                      </span>
                     ))}
-                    {feedbackQuery.data.top_saved_companies.length === 0 ? <li className="muted">?</li> : null}
-                  </ul>
-                </div>
-                <div>
-                  <strong>Top dismissed companies</strong>
-                  <ul>
-                    {feedbackQuery.data.top_dismissed_companies.map((c) => (
-                      <li key={c.company}>{c.company} ({c.count})</li>
+                  </div>
+                  <div
+                    className="row"
+                    style={{
+                      gap: "2rem",
+                      marginTop: "0.75rem",
+                      alignItems: "flex-start",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    {(
+                      [
+                        ["Top saved companies", feedbackQuery.data.top_saved_companies],
+                        [
+                          "Top dismissed companies",
+                          feedbackQuery.data.top_dismissed_companies,
+                        ],
+                        ["Top applied companies", feedbackQuery.data.top_applied_companies],
+                      ] as const
+                    ).map(([title, rows]) => (
+                      <div key={title}>
+                        <strong>{title}</strong>
+                        <ul>
+                          {rows.map((c) => (
+                            <li key={c.company}>
+                              {c.company} ({c.count})
+                            </li>
+                          ))}
+                          {rows.length === 0 ? (
+                            <li className="muted">No signals yet.</li>
+                          ) : null}
+                        </ul>
+                      </div>
                     ))}
-                    {feedbackQuery.data.top_dismissed_companies.length === 0 ? <li className="muted">?</li> : null}
-                  </ul>
-                </div>
-              </div>
+                  </div>
+                  <div style={{ marginTop: "0.75rem" }}>
+                    <strong>Recent signals</strong>
+                    <ul>
+                      {feedbackQuery.data.recent_signals.map((sig) => (
+                        <li key={sig.id}>
+                          <span className="chip">{sig.action}</span>{" "}
+                          {sig.company ?? "unknown company"}
+                          {sig.job_id ? ` · job ${shortId(sig.job_id)}` : ""}{" "}
+                          <span className="muted">
+                            user {shortId(sig.user_id)} · weight {sig.weight.toFixed(2)}
+                            {sig.created_at
+                              ? ` · ${new Date(sig.created_at).toLocaleString()}`
+                              : ""}
+                          </span>
+                        </li>
+                      ))}
+                      {feedbackQuery.data.recent_signals.length === 0 ? (
+                        <li className="muted">No recent signals.</li>
+                      ) : null}
+                    </ul>
+                  </div>
+                </>
+              )}
             </div>
           ) : null}
 

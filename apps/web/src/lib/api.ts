@@ -353,11 +353,22 @@ export interface AdminSourceOut {
   created_at: string | null;
 }
 
+export interface FeedbackSignalOut {
+  id: string;
+  user_id: string;
+  job_id: string | null;
+  action: string;
+  weight: number;
+  company: string | null;
+  created_at: string | null;
+}
+
 export interface FeedbackSummaryOut {
   totals: Array<{ action: string; count: number }>;
   top_saved_companies: Array<{ company: string; count: number }>;
   top_dismissed_companies: Array<{ company: string; count: number }>;
-  recent_signals: Array<Record<string, unknown>>;
+  top_applied_companies: Array<{ company: string; count: number }>;
+  recent_signals: FeedbackSignalOut[];
 }
 
 export interface MemoryExportStatusOut {
@@ -1082,8 +1093,14 @@ export const api = {
     apiFetch<void>(`/api/v1/admin/sources/${id}`, { method: "DELETE" }),
   syncAdminSource: (id: string) =>
     apiFetch<Record<string, unknown>>(`/api/v1/admin/sources/${id}/sync`, { method: "POST" }),
-  getAdminFeedbackSummary: () =>
-    apiFetch<FeedbackSummaryOut>("/api/v1/admin/feedback/summary"),
+  getAdminFeedbackSummary: (limit?: number) => {
+    const search = new URLSearchParams();
+    if (limit) search.set("limit", String(limit));
+    const qs = search.toString();
+    return apiFetch<FeedbackSummaryOut>(
+      `/api/v1/admin/feedback/summary${qs ? `?${qs}` : ""}`,
+    );
+  },
   listAdminTasks: (params?: { status?: string; task_name?: string; user_id?: string }) => {
     const search = new URLSearchParams();
     if (params?.status) search.set("status", params.status);

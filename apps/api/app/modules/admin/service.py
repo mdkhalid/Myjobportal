@@ -860,6 +860,7 @@ async def get_feedback_summary(
     )
     saved_counts: dict[str, int] = {}
     dismissed_counts: dict[str, int] = {}
+    applied_counts: dict[str, int] = {}
     for sig in recent:
         features = sig.features if isinstance(sig.features, dict) else {}
         company = features.get("company")
@@ -870,15 +871,20 @@ async def get_feedback_summary(
             saved_counts[key] = saved_counts.get(key, 0) + 1
         elif sig.action == "dismissed":
             dismissed_counts[key] = dismissed_counts.get(key, 0) + 1
+        elif sig.action == "applied":
+            applied_counts[key] = applied_counts.get(key, 0) + 1
 
-    top_saved = [
-        AdminFeedbackTopCompanyOut(company=k, count=v)
-        for k, v in sorted(saved_counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:limit]
-    ]
-    top_dismissed = [
-        AdminFeedbackTopCompanyOut(company=k, count=v)
-        for k, v in sorted(dismissed_counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:limit]
-    ]
+    def _top(counts: dict[str, int]) -> list[AdminFeedbackTopCompanyOut]:
+        return [
+            AdminFeedbackTopCompanyOut(company=k, count=v)
+            for k, v in sorted(
+                counts.items(), key=lambda kv: (-kv[1], kv[0].lower())
+            )[:limit]
+        ]
+
+    top_saved = _top(saved_counts)
+    top_dismissed = _top(dismissed_counts)
+    top_applied = _top(applied_counts)
 
     recent_out: list[dict[str, Any]] = []
     for sig in recent[:limit]:
@@ -902,5 +908,6 @@ async def get_feedback_summary(
         totals=totals,
         top_saved_companies=top_saved,
         top_dismissed_companies=top_dismissed,
+        top_applied_companies=top_applied,
         recent_signals=recent_out,
     )
