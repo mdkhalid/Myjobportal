@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User
@@ -28,6 +28,13 @@ async def get_my_usage(
 async def get_admin_usage(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user_obj),
+    *,
+    date_from: str | None = Query(default=None, description="Filter start date (ISO, inclusive)"),
+    date_to: str | None = Query(default=None, description="Filter end date (ISO, inclusive)"),
+    group_by: str | None = Query(
+        default=None,
+        description="Group by: model, purpose, user, daily",
+    ),
 ) -> AdminUsageOut:
     return await service.get_admin_usage(db, current_user)
 

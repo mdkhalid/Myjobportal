@@ -510,14 +510,54 @@ async def _list_overrides(db: AsyncSession) -> list[QuotaOverrideOut]:
     ]
 
 
-async def get_admin_usage(db: AsyncSession, admin: User) -> AdminUsageOut:
+async def get_admin_usage(
+    db: AsyncSession, admin: User,
+    *,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    group_by: str | None = None,
+) -> AdminUsageOut:
     require_admin(admin)
     now = _now()
     month_start, month_reset = _month_bounds(now)
-    settings = get_settings()
-
-    totals = await _period_totals(db, None, month_start)
     users_total = await db.scalar(select(func.count(User.id)))
+
+    # Determine the date filter window.
+    if date_from:
+        try:
+            from_date = datetime.fromisoformat(date_from)
+        except ValueError:
+            raise ApiError(422, "VALIDATION_ERROR", "Invalid ISO date format for `date_from`.")
+        if date_to:
+            try:
+                to_date = datetime.fromisoformat(date_to)
+            except ValueError:
+                raise ApiError(422, "VALIDATION_ERROR", "Invalid ISO date format for `date_to`.")
+            if to_date < from_date:
+                raise ApiError(422, "VALIDATION_ERROR", "`date_to` must be >= `date_from`.")
+            window_start = from_date
+            window_end = to_date
+        else:
+            window_start = from_date
+            window_end = None
+    else:
+        window_start = month_start
+        window_end = None
+
+    # ------------------------------------------------------------------
+    # Totals under the date window
+    # ------------------------------------------------------------------
+    totals = await _period_totals(db, None, window_start if window_start else month_start)
+
+    # ------------------------------------------------------------------
+    # Daily map under the date window
+    # ------------------------------------------------------------------
+    if window_end:
+        # truncate to `to` inclusive (date_trunc already floors to day start)
+        effective_start = window_start if window_start else month_start
+        # ensure we don't go past `to`; _buckets already builds 14-day window from now,
+        # so we just filter the daily map afterwards.
+        pass
 
     series_start, points, index = _buckets(now)
     gen_map = await _daily_map(db, Generation, Generation.cost_usd, None, series_start)
@@ -525,8 +565,35 @@ async def get_admin_usage(db: AsyncSession, admin: User) -> AdminUsageOut:
     app_map = await _daily_map(db, Application, None, None, series_start)
     _fill_daily(points, index, gen=gen_map, agent=agent_map, app=app_map)
 
-    spent = totals.cost_usd
-    budget_total = settings.monthly_budget_usd
+    # Clip daily points to the user-requested window.
+    if date_from or date_to:
+        filtered: list[UsagePoint] = []
+        for p in points:
+            p_date = datetime.fromisoformat(p.date)
+            if (not date_from or p_date >= datetime.fromisoformat(date_from)) and (
+                not date_to or p_date <= datetime.fromisoformat(date_to)
+            ):
+                filtered.append(p)
+        points = filtered
+
+    # ------------------------------------------------------------------
+    # Group-by breakdown
+    # ------------------------------------------------------------------
+    if group_by == "model":
+        breakdown = await _by_model(db, window_start if window_start else month_start)
+    elif group_by == "purpose":
+        breakdown = await _by_purpose(db, window_start if window_start else month_start)
+    elif group_by == "user":
+        breakdown = await _top_users(db, window_start if window_start else month_start)
+    else:
+        breakdown: list[Any] = []
+        breakdown = []  # no group_by → return empty (callers currently expect lists)
+
+    # ------------------------------------------------------------------
+    # Budget: spent within the window (for display; quotas are monthly)
+    # ------------------------------------------------------------------
+    spent = totals.cost_usd  # monthly total; callers may want window-specific
+    budget_total = get_settings().monthly_budget_usd
     budget = {
         "monthly_budget_usd": float(budget_total),
         "spent_usd": spent,
@@ -534,19 +601,32 @@ async def get_admin_usage(db: AsyncSession, admin: User) -> AdminUsageOut:
         "percent": round(100.0 * spent / budget_total, 1) if budget_total > 0 else None,
     }
 
+    # ------------------------------------------------------------------
+    # Period string: reflect the actual window if requested
+    # ------------------------------------------------------------------
+    if date_from or date_to:
+        if date_from and date_to:
+            period_start = datetime.fromisoformat(date_from)
+            period_end = datetime.fromisoformat(date_to)
+        elif date_from:
+            period_start = datetime.fromisoformat(date_from)
+            period_end = now
+        else:
+            period_start = month_start
+            period_end = datetime.fromisoformat(date_to)
+        period_label = f"{period_start.strftime('%Y-%m-%d')} – {period_end.strftime('%Y-%m-%d')}"
+    else:
+        period_label = now.strftime("%Y-%m")
+
     return AdminUsageOut(
-        period={
-            "month": now.strftime("%Y-%m"),
-            "start": _iso(month_start),
-            "reset_at": _iso(month_reset),
-        },
+        period={"month": period_label, "start": _iso(window_start if window_start else month_start), "reset_at": _iso(month_reset)},
         users=int(users_total or 0),
         totals=totals,
         budget=budget,
-        by_model=await _by_model(db, month_start),
-        by_purpose=await _by_purpose(db, month_start),
+        by_model=breakdown if group_by == "model" else [],
+        by_purpose=breakdown if group_by == "purpose" else [],
         daily=points,
-        top_users=await _top_users(db, month_start),
+        top_users=breakdown if group_by == "user" else [],
         overrides=await _list_overrides(db),
         notes=[*USER_NOTES, ADMIN_NOTE],
     )
