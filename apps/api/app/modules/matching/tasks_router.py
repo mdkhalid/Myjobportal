@@ -13,7 +13,7 @@ from app.db.session import get_db
 from app.modules.admin.audit import record_audit
 from app.modules.portals.service import require_admin
 from app.modules.resumes.service import parse_resume_id
-from app.modules.users.router import get_current_user_obj
+from app.modules.users.router import get_current_user_obj, get_read_db_for_current_user
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 admin_router = APIRouter(prefix="/admin/tasks", tags=["admin"])
@@ -218,7 +218,7 @@ async def admin_list_tasks_endpoint(
     task_name: str | None = Query(default=None),
     user_id: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db_for_current_user),
     current_user: User = Depends(get_current_user_obj),
 ) -> list[dict[str, Any]]:
     return await admin_list_tasks(
@@ -234,7 +234,7 @@ async def admin_list_tasks_endpoint(
 @admin_router.get("/{task_id}")
 async def admin_get_task_endpoint(
     task_id: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db_for_current_user),
     current_user: User = Depends(get_current_user_obj),
 ) -> dict[str, Any]:
     return await admin_get_task(db, current_user, task_id)

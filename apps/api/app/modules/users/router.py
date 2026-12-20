@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ApiError
 from app.core.security import decode_token
 from app.db.models import RemoteType, User, UserProfile, UserRole
-from app.db.session import get_db, set_user_context
+from app.db.session import get_db, get_read_db, set_user_context
 from app.modules.memory.service import sync_from_profile
 from app.modules.users.schemas import MeOut, ProfileOut, ProfilePatch
 
@@ -34,6 +34,21 @@ async def get_current_user_obj(
     # RLS tenant context for the rest of this session (re-applied after commits).
     await set_user_context(db, str(user.id))
     return user
+
+
+async def get_read_db_for_current_user(
+    db: AsyncSession = Depends(get_read_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> AsyncSession:
+    """Read-replica session with the same RLS tenant scope as the auth session.
+
+    Authentication stays on the primary via ``get_current_user_obj`` (so a
+    just-created user can still log in), while read-only endpoints use this
+    dependency for replica-backed queries. The user context is re-applied to
+    the read session because ``SET LOCAL`` is per-session/transaction.
+    """
+    await set_user_context(db, str(current_user.id))
+    return db
 
 
 def _profile_out(profile: UserProfile | None) -> ProfileOut | None:

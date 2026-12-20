@@ -10,7 +10,7 @@ from app.modules.usage.schemas import (
     QuotaOverrideRequest,
     UsageMeOut,
 )
-from app.modules.users.router import get_current_user_obj
+from app.modules.users.router import get_current_user_obj, get_read_db_for_current_user
 
 router = APIRouter(prefix="/usage", tags=["usage"])
 admin_router = APIRouter(prefix="/admin", tags=["admin"])
@@ -18,7 +18,7 @@ admin_router = APIRouter(prefix="/admin", tags=["admin"])
 
 @router.get("/me", response_model=UsageMeOut)
 async def get_my_usage(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db_for_current_user),
     current_user: User = Depends(get_current_user_obj),
 ) -> UsageMeOut:
     return await service.get_user_usage(db, current_user)
@@ -26,7 +26,7 @@ async def get_my_usage(
 
 @admin_router.get("/llm/usage", response_model=AdminUsageOut)
 async def get_admin_usage(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db_for_current_user),
     current_user: User = Depends(get_current_user_obj),
     *,
     date_from: str | None = Query(default=None, description="Filter start date (ISO, inclusive)"),

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
 from datetime import datetime, timezone
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +21,7 @@ from app.db.models import (
 )
 from app.modules.feature_flags.service import get_environment_flag
 from app.modules.ingestion.base import JobSourceAdapter
+from app.modules.ingestion.config import CONFIG_LIMITS
 from app.modules.ingestion.dto import JobDTO
 from app.modules.ingestion.registry import get_adapter
 
@@ -145,6 +148,39 @@ async def upsert_jobs(db: AsyncSession, source_name: str, dtos: list[JobDTO]) ->
     return {"created": created, "updated": updated, "skipped": skipped}
 
 
+def _config_limit(config: dict[str, Any], key: str) -> int:
+    """Read a bounded source config value, falling back to its upper limit."""
+    low, high = CONFIG_LIMITS[key]
+    value = config.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return high
+    return value if low <= value <= high else high
+
+
+async def _collect_dtos(
+    adapter: JobSourceAdapter, config: dict[str, Any]
+) -> list[JobDTO]:
+    """Apply per-source item caps, throttles and fetch timeouts while reading."""
+    max_items = _config_limit(config, "max_items_per_sync")
+    timeout_seconds = _config_limit(config, "request_timeout_seconds")
+    rate_limit = _config_limit(config, "rate_limit_per_minute")
+    interval = 60.0 / rate_limit if rate_limit > 0 else 0.0
+
+    dtos: list[JobDTO] = []
+    iterator = adapter.fetch().__aiter__()
+    while len(dtos) < max_items:
+        try:
+            dto = await asyncio.wait_for(
+                iterator.__anext__(), timeout=timeout_seconds
+            )
+        except StopAsyncIteration:
+            break
+        dtos.append(dto)
+        if interval and len(dtos) < max_items:
+            await asyncio.sleep(interval)
+    return dtos
+
+
 async def ingest_source(
     db: AsyncSession, source_name: str, adapter: JobSourceAdapter | None = None
 ) -> dict[str, int]:
@@ -157,7 +193,7 @@ async def ingest_source(
             "NEW_SOURCES_DISABLED",
             "New job sources are disabled by feature flag.",
         )
-    dtos: list[JobDTO] = []
-    async for dto in adapter.fetch():
-        dtos.append(dto)
+    source = await _get_or_create_source(db, source_name, "api")
+    config = source.config if isinstance(source.config, dict) else {}
+    dtos = await _collect_dtos(adapter, config)
     return await upsert_jobs(db, source_name, dtos)

@@ -20,7 +20,7 @@ from app.modules.batches.service import (
     start_batch,
 )
 from app.modules.notifications.service import stream_events
-from app.modules.users.router import get_current_user_obj
+from app.modules.users.router import get_current_user_obj, get_read_db_for_current_user
 
 router = APIRouter(prefix="/batches", tags=["batches"])
 
@@ -37,7 +37,7 @@ async def create_batch_endpoint(
 @router.get("", response_model=list[BatchOut])
 async def list_batches_endpoint(
     limit: int = Query(default=20, ge=1, le=100),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db_for_current_user),
     current_user: User = Depends(get_current_user_obj),
 ) -> list[BatchOut]:
     return await list_batches(db, current_user, limit=limit)
@@ -46,7 +46,7 @@ async def list_batches_endpoint(
 @router.get("/{batch_id}", response_model=BatchDetailOut)
 async def get_batch_endpoint(
     batch_id: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db_for_current_user),
     current_user: User = Depends(get_current_user_obj),
 ) -> BatchDetailOut:
     return await get_batch(db, current_user, batch_id)

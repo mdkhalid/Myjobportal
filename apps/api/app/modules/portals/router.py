@@ -24,7 +24,7 @@ from app.modules.portals.service import (
     run_adapter_canary,
     set_adapter_status,
 )
-from app.modules.users.router import get_current_user_obj
+from app.modules.users.router import get_current_user_obj, get_read_db_for_current_user
 
 router = APIRouter(prefix="/portals", tags=["portals"])
 consents_router = APIRouter(prefix="/consents", tags=["consents"])
@@ -37,7 +37,7 @@ def _client_ip(request: Request) -> str | None:
 
 @router.get("", response_model=list[PortalOut])
 async def list_portals_endpoint(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db_for_current_user),
     current_user: User = Depends(get_current_user_obj),
 ) -> list[PortalOut]:
     return await list_portals(db, current_user)
@@ -45,7 +45,7 @@ async def list_portals_endpoint(
 
 @router.get("/accounts", response_model=list[PortalAccountOut])
 async def list_accounts_endpoint(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db_for_current_user),
     current_user: User = Depends(get_current_user_obj),
 ) -> list[PortalAccountOut]:
     return await list_accounts(db, current_user)

@@ -16,7 +16,7 @@ from app.modules.matching.service import (
     run_matching,
     set_feedback,
 )
-from app.modules.users.router import get_current_user_obj
+from app.modules.users.router import get_current_user_obj, get_read_db_for_current_user
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 
@@ -28,7 +28,7 @@ async def list_matches_endpoint(
     sort: str = Query(default="score"),
     limit: int = Query(default=20, ge=1, le=100),
     cursor: str | None = Query(default=None),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db_for_current_user),
     current_user: User = Depends(get_current_user_obj),
 ) -> MatchPageOut:
     return await list_matches(
@@ -47,7 +47,7 @@ async def skill_gaps_endpoint(
     min_score: float | None = Query(default=None),
     limit: int = Query(default=10, ge=1, le=100),
     match_limit: int = Query(default=100, ge=1, le=500),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db_for_current_user),
     current_user: User = Depends(get_current_user_obj),
 ) -> SkillGapsOut:
     return await get_skill_gaps(
@@ -58,7 +58,7 @@ async def skill_gaps_endpoint(
 @router.get("/{match_id}", response_model=MatchOut)
 async def get_match_endpoint(
     match_id: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db_for_current_user),
     current_user: User = Depends(get_current_user_obj),
 ) -> MatchOut:
     return await get_match(db, current_user, match_id)

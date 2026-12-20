@@ -12,7 +12,7 @@ from app.integrations.storage import get_storage
 from app.modules.memory.service import sync_from_parsed_resume
 from app.modules.resumes.schemas import ResumeOut, ResumePatch
 from app.modules.resumes.service import create_upload, parse_resume_id
-from app.modules.users.router import get_current_user_obj
+from app.modules.users.router import get_current_user_obj, get_read_db_for_current_user
 
 router = APIRouter(prefix="/resumes", tags=["resumes"])
 
@@ -74,7 +74,7 @@ async def upload_resume_endpoint(
 @router.get("", response_model=list[ResumeOut])
 async def list_resumes_endpoint(
     kind: str | None = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db_for_current_user),
     current_user: User = Depends(get_current_user_obj),
 ) -> list[ResumeOut]:
     stmt = (
@@ -92,7 +92,7 @@ async def list_resumes_endpoint(
 @router.get("/{resume_id}", response_model=ResumeOut)
 async def get_resume_endpoint(
     resume_id: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db_for_current_user),
     current_user: User = Depends(get_current_user_obj),
 ) -> ResumeOut:
     resume = await _owned_resume(db, str(current_user.id), resume_id)
