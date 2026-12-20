@@ -224,9 +224,10 @@ Unattended/scheduled apply, portals outside the allowlist, billing, browser exte
 
 - **Admin usage date/purpose filters landed (F-ADM-03):** `GET /admin/llm/usage` supports `date_from`/`date_to` ISO date range filtering and `group_by` (model/purpose/user) breakdowns; filter validation, window clipping, and per-group queries all wired; `AdminUsageOut` schema and service function complete.
 - **Application followup with budget/hard caps landed (F-ADM-03):** `POST /applications/{application_id}/followup` enforces `monthly_application_limit` and `monthly_budget_usd` caps before scheduling a followup; `schedule_followup` service function validates remaining quota/budget before setting `next_action_at`; `FollowupResponse` returned with remaining quota/budget info.
+- **Kill switch landed (F-ADM-04):** `AppStatus.killed` added to allowed transitions; `update_application` transitions an application to `killed` status, sets `killed_at` timestamp, and records an `ApplicationEvent` of type `killed`; always-visible kill switch for unattended apply (F-ADM-04 / F-BATCH-05).
 - **Next buildable #1 (resume here):** F-MATCH-04 incremental rerun polish is complete (debounce stale runs, cancel superseded runs, preserve user status, avoid duplicate entries, "matches updated" notification).
 - **Next buildable #2:** F-PORT-03 / F-BATCH-02 complete. batch `options.auto_create_accounts` + preflight consent readout and live-view verification handoff for newly created portal accounts (feature-flag gated by `account_creation`). Phase 2 delivery fully shipped.
-- **Just completed:** F-ADM-03 admin usage date/purpose filters — `GET /admin/llm/usage` with `date_from`/`date_to` range and `group_by` model/purpose/user breakdowns. Application followup with budget/hard cap enforcement also completed.
+- **Just completed:** F-ADM-03 admin usage date/purpose filters — `GET /admin/llm/usage` with `date_from`/`date_to` range and `group_by` model/purpose/user breakdowns. Application followup with budget/hard cap enforcement also completed. Kill switch for unattended apply also completed.
 
 ---
 
