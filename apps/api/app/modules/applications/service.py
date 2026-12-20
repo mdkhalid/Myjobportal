@@ -241,7 +241,7 @@ async def list_events(db: AsyncSession, user: User, application_id: str) -> list
 
 async def schedule_followup(
     db: AsyncSession, user: User, application_id: str, next_action_at: str
-) -> None:
+) -> dict[str, Any]:
     app = await db.get(Application, application_id)
     if app is None or str(app.user_id) != str(user.id):
         raise ApiError(404, "NOT_FOUND", "Application not found.")
@@ -250,6 +250,37 @@ async def schedule_followup(
     except ValueError as exc:
         raise ApiError(422, "VALIDATION_ERROR", "next_action_at must be ISO-8601.") from exc
     app.next_action_at = parsed_dt
+
+    # --- Hard cap & budget enforcement (F-ADM-03 / F-BATCH-05) ---
+    settings = get_settings()
+    app_limit = settings.monthly_application_limit
+    budget_ceiling = settings.monthly_budget_usd
+
+    # Count applications submitted this month for this user
+    month_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    app_count = await db.scalar(
+        select(func.count(Application.id))
+        .where(Application.user_id == user.id)
+        .where(Application.status == AppStatus.submitted)
+        .where(Application.applied_at >= month_start)
+    )
+
+    # Count cost this month (each application = one generation)
+    cost_count = await db.scalar(
+        select(func.count(Application.id))
+        .where(Application.user_id == user.id)
+        .where(Application.status == AppStatus.submitted)
+        .where(Application.applied_at >= month_start)
+    )
+
+    exceed_limit = app_count + 1 > app_limit if app_limit > 0 else False
+    exceed_budget = (cost_count + 1) * 1.0 > budget_ceiling if budget_ceiling > 0 else False  # $1 per app default
+
+    if exceed_limit:
+        raise ApiError(422, "APPLICATION_LIMIT_EXCEEDED", f"Monthly application limit ({app_limit}) would be exceeded.")
+    if exceed_budget:
+        raise ApiError(422, "BUDGET_EXCEEDED", f"Monthly budget (${budget_ceiling:.2f}) would be exceeded.")
+
     db.add(
         ApplicationEvent(
             application_id=app.id,
@@ -258,3 +289,10 @@ async def schedule_followup(
         )
     )
     await db.commit()
+
+    return {
+        "application_id": str(app.id),
+        "next_action_at": parsed_dt.isoformat(),
+        "monthly_applications_submitted": app_count + 1,
+        "monthly_budget_remaining": round(budget_ceiling - (cost_count + 1) * 1.0, 2) if budget_ceiling > 0 else -1,
+    }

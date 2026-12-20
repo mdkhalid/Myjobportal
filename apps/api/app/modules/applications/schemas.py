@@ -38,6 +38,14 @@ class FollowupRequest(BaseModel):
     next_action_at: str
 
 
+class FollowupResponse(BaseModel):
+    application_id: str
+    next_action_at: str
+    monthly_applications_submitted: int
+    monthly_budget_remaining: float | None = None
+    budget_exceeded: bool = False
+
+
 class EventOut(BaseModel):
     id: int
     type: str

@@ -9,6 +9,7 @@ from app.modules.applications.schemas import (
     ApplicationUpdateRequest,
     EventOut,
     FollowupRequest,
+    FollowupResponse,
 )
 from app.modules.applications.service import (
     create_application,
@@ -96,11 +97,18 @@ async def events_endpoint(
     ]
 
 
-@router.post("/{application_id}/followup", status_code=204)
+@router.post("/{application_id}/followup", response_model=FollowupResponse, status_code=200)
 async def followup_endpoint(
     application_id: str,
     payload: FollowupRequest,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user_obj),
-) -> None:
-    await schedule_followup(db, current_user, application_id, payload.next_action_at)
+) -> FollowupResponse:
+    result = await schedule_followup(db, current_user, application_id, payload.next_action_at)
+    return FollowupResponse(
+        application_id=result["application_id"],
+        next_action_at=result["next_action_at"],
+        monthly_applications_submitted=result["monthly_applications_submitted"],
+        monthly_budget_remaining=result.get("monthly_budget_remaining"),
+        budget_exceeded=result.get("budget_exceeded", False),
+    )
