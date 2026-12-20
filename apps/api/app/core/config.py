@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     database_url: str = (
         "postgresql+asyncpg://myjobportal:myjobportal_dev@localhost:15432/myjobportal"
     )
+    database_url_read: str | None = None  # read replica URL; defaults to database_url if not set
+    pgbouncer_dsn: str | None = None  # e.g. "postgresql+psycopg://user:pass@pgbouncer:5432/db"; when set, wraps database_url in PgBouncer
     redis_url: str = "redis://localhost:6379/0"
 
     s3_endpoint: str = "http://localhost:9000"

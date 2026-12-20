@@ -1,65 +1,93 @@
 from collections.abc import AsyncIterator
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 
 _settings = get_settings()
 
-# --- PgBouncer / read-replica configuration ---
 
-# Primary (write) engine
-_primary_engine = create_async_engine(_settings.database_url, pool_pre_ping=True)
-
-# Read-replica engine (optional; falls back to primary)
-if _settings.database_url_read:
-    _replica_engine = create_async_engine(_settings.database_url_read, pool_pre_ping=True, isolation_level="READ COMMITTED")
-else:
-    _replica_engine = None
-
-# PgBouncer wrapper (optional; when pgbouncer_dsn is set, primary engine
-# is created via psycopg through PgBouncer; otherwise use native asyncpg)
-_pgbouncer_dsn = _settings.pgbouncer_dsn
-if _pgbouncer_dsn:
-    # When PgBouncer is configured, we still create the asyncpg engine but
-    # the DSN is available for middleware/wrappers; for now we keep the
-    # native engine and document that PgBouncer sits in front.
-    pass
+def _async_dsn(dsn: str) -> str:
+    """Normalize a configured DSN to an asyncpg URL for create_async_engine."""
+    for prefix in (
+        "postgresql+psycopg://",
+        "postgresql+psycopg2://",
+        "postgresql+asyncpg://",
+    ):
+        if dsn.startswith(prefix):
+            return "postgresql+asyncpg://" + dsn[len(prefix) :]
+    if dsn.startswith("postgresql://"):
+        return "postgresql+asyncpg://" + dsn[len("postgresql://") :]
+    return dsn
 
 
-def _is_write_operation(session_type: str | None) -> bool:
-    """Determine if a session type is for write operations.
+def _create_engine(dsn: str, *, external_pool: bool) -> AsyncEngine:
+    """Create an engine, disabling the local pool when PgBouncer owns pooling."""
+    options: dict[str, object] = {"pool_pre_ping": True}
+    if external_pool:
+        options["poolclass"] = NullPool
+    return create_async_engine(_async_dsn(dsn), **options)
 
-    'write' -> primary database (with PgBouncer if configured).
-    'read' -> read replica if available, otherwise primary.
+
+_pgbouncer_enabled = bool(_settings.pgbouncer_dsn)
+
+# Write engine: PgBouncer DSN wins when configured, otherwise the direct URL.
+engine = _create_engine(
+    _settings.pgbouncer_dsn or _settings.database_url,
+    external_pool=_pgbouncer_enabled,
+)
+
+# Read replica engine: falls back to the write engine when no replica is set.
+read_engine = (
+    _create_engine(_settings.database_url_read, external_pool=False)
+    if _settings.database_url_read
+    else engine
+)
+
+
+class ScopedAsyncSession(AsyncSession):
+    """AsyncSession that maintains the RLS ``app.user_id`` setting (F-MEM-05).
+
+    ``set_config(..., is_local=true)`` lasts only for the current
+    transaction, and this codebase commits frequently (sometimes mid-
+    request). The scoped user id is therefore remembered on the session
+    and re-applied after every commit/rollback, so repository code keeps
+    running under the same tenant context. Sessions without a scoped user
+    (global/worker reads) are unaffected: table owners bypass RLS until
+    the deployment connects as the non-owner app role (see migration
+    phase2_010 notes).
     """
-    return session_type != "read"
+
+    async def _reapply_user_context(self) -> None:
+        user_id = self.info.get("app_user_id")
+        if user_id:
+            await self.execute(
+                text("SELECT set_config('app.user_id', :uid, true)"),
+                {"uid": str(user_id)},
+            )
+
+    async def commit(self) -> None:
+        await super().commit()
+        await self._reapply_user_context()
+
+    async def rollback(self) -> None:
+        await super().rollback()
+        await self._reapply_user_context()
 
 
-async def get_db(
-    session_type: str = "write",
-) -> AsyncIterator[AsyncSession]:
-    """Get a database session, optionally routed to read replica.
-
-    Args:
-        session_type: "write" (primary/database with PgBouncer) or "read"
-            (read replica if configured, otherwise primary).
-
-    Yields:
-        AsyncSession scoped for the current connection.
-    """
-    if session_type == "read":
-        engine = _replica_engine or _primary_engine
-    else:
-        engine = _primary_engine
-
-    async_session_factory = async_sessionmaker(
-        engine, expire_on_commit=False, class_=ScopedAsyncSession
-    )
-
-    async with async_session_factory() as session:
-        yield session
+async_session_factory = async_sessionmaker(
+    engine, expire_on_commit=False, class_=ScopedAsyncSession
+)
+read_session_factory = async_sessionmaker(
+    read_engine, expire_on_commit=False, class_=ScopedAsyncSession
+)
 
 
 async def set_user_context(session: AsyncSession, user_id: str) -> None:
@@ -70,16 +98,19 @@ async def set_user_context(session: AsyncSession, user_id: str) -> None:
     )
 
 
-#
-# Convenience: request-scoped generator (kept for backward compat)
-#
+async def get_db() -> AsyncIterator[AsyncSession]:
+    """Yield a write session (primary, via PgBouncer when configured)."""
+    async with async_session_factory() as session:
+        yield session
+
+
 async def get_write_db() -> AsyncIterator[AsyncSession]:
-    """Alias for get_db(session_type='write') — primary database session."""
-    async for session in get_db("write"):
+    """Alias for :func:`get_db`, kept for explicit read/write call sites."""
+    async for session in get_db():
         yield session
 
 
 async def get_read_db() -> AsyncIterator[AsyncSession]:
-    """Alias for get_db(session_type='read') — read replica session."""
-    async for session in get_db("read"):
+    """Yield a read session (replica when configured, otherwise primary)."""
+    async with read_session_factory() as session:
         yield session

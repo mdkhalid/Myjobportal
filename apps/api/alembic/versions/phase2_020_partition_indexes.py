@@ -13,14 +13,23 @@ generations tables to support common query patterns:
     - cost tracking:  user_id + created_at + status
     - model version:  user_id + prompt_version
 
-These indexes are on the partition level (they automatically apply to all
-existing and future partitions via PostgreSQL's inheritance/partition model).
+These indexes are created on the live tables today. They will also be
+inherited by partitions if declarative partitioning is introduced after the
+FK redesign described in ``phase2_018``/``phase2_019``.
 
 Migration ID: phase2_020
 Revises: phase2_019
 """
-from alembic import op
+
+from typing import Sequence, Union
+
 import sqlalchemy as sa
+from alembic import op
+
+revision: str = "phase2_020"
+down_revision: Union[str, None] = "phase2_019"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
