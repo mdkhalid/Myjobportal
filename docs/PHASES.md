@@ -222,10 +222,10 @@ Unattended/scheduled apply, portals outside the allowlist, billing, browser exte
 - **Retention jobs landed (F-PHASE3-03):** scheduled data cleanup beyond TTL — `purge_matches` 12mo, `purge_generations` 6mo, `purge_task_runs` 3mo, `purge_batch_items` 3mo; CLI hooks repaired and tested; `archive_all`/`purge_archive` CLI commands operational with `archive_retention_days` default 2555.
 - **Just completed:** F-PHASE3-03 retention jobs — scheduled data cleanup beyond TTL (purge_matches 12mo, purge_generations 6mo, purge_task_runs 3mo, purge_batch_items 3mo); CLI hooks repaired and unit tests added for purge/all/commands.
 
-- **Next buildable #1 (resume here):** F-ADM-03 admin usage date/purpose filters (`GET /admin/llm/usage` `from/to/group_by` not yet supported).
-- **Next buildable #2:** F-MATCH-04 incremental rerun polish is complete (debounce stale runs, cancel superseded runs, preserve user status, avoid duplicate entries, "matches updated" notification).
-- **Next buildable #3:** F-PORT-03 / F-BATCH-02 complete. batch `options.auto_create_accounts` + preflight consent readout and live-view verification handoff for newly created portal accounts (feature-flag gated by `account_creation`). Phase 2 delivery fully shipped.
-- **Just completed:** F-PORT-07 per-adapter success/handoff metrics and drift alert routing — metrics exposed on `GET /admin/portals`, drift alerts published via notification when canary status is `drift_detected`, auto-degradation coordinated with audit logging.
+- **Admin usage date/purpose filters landed (F-ADM-03):** `GET /admin/llm/usage` supports `date_from`/`date_to` ISO date range filtering and `group_by` (model/purpose/user) breakdowns; filter validation, window clipping, and per-group queries all wired; `AdminUsageOut` schema and service function complete.
+- **Next buildable #1 (resume here):** F-MATCH-04 incremental rerun polish is complete (debounce stale runs, cancel superseded runs, preserve user status, avoid duplicate entries, "matches updated" notification).
+- **Next buildable #2:** F-PORT-03 / F-BATCH-02 complete. batch `options.auto_create_accounts` + preflight consent readout and live-view verification handoff for newly created portal accounts (feature-flag gated by `account_creation`). Phase 2 delivery fully shipped.
+- **Just completed:** F-ADM-03 admin usage date/purpose filters — `GET /admin/llm/usage` with `date_from`/`date_to` range and `group_by` model/purpose/user breakdowns.
 
 ---
 
