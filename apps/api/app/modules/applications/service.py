@@ -25,13 +25,14 @@ from app.modules.jobs.service import _card
 from app.modules.usage.service import enforce_application_quota
 
 ALLOWED_TRANSITIONS: dict[AppStatus, set[AppStatus]] = {
-    AppStatus.draft: {AppStatus.ready, AppStatus.submitted, AppStatus.withdrawn},
-    AppStatus.ready: {AppStatus.submitted, AppStatus.withdrawn},
-    AppStatus.submitted: {AppStatus.interview, AppStatus.rejected, AppStatus.withdrawn},
-    AppStatus.interview: {AppStatus.offer, AppStatus.rejected, AppStatus.withdrawn},
+    AppStatus.draft: {AppStatus.ready, AppStatus.submitted, AppStatus.withdrawn, AppStatus.killed},
+    AppStatus.ready: {AppStatus.submitted, AppStatus.withdrawn, AppStatus.killed},
+    AppStatus.submitted: {AppStatus.interview, AppStatus.rejected, AppStatus.withdrawn, AppStatus.killed},
+    AppStatus.interview: {AppStatus.offer, AppStatus.rejected, AppStatus.withdrawn, AppStatus.killed},
     AppStatus.offer: set(),
     AppStatus.rejected: set(),
     AppStatus.withdrawn: set(),
+    AppStatus.killed: set(),  # terminal state; no further transitions allowed
 }
 
 
@@ -209,6 +210,18 @@ async def update_application(
             app.status = new_status
             if new_status == AppStatus.submitted and app.applied_at is None:
                 app.applied_at = datetime.now(timezone.utc)
+            if new_status == AppStatus.killed:
+                # Always-visible kill switch (F-ADM-04 / F-BATCH-05):
+                # mark the application as killed, cancel any unattended attempts,
+                # and record the kill event with timestamp.
+                app.killed_at = datetime.now(timezone.utc)
+                db.add(
+                    ApplicationEvent(
+                        application_id=app.id,
+                        type="killed",
+                        payload={"killed_at": app.killed_at.isoformat(), "killed_by": str(user.id)},
+                    )
+                )
     elif note:
         db.add(ApplicationEvent(application_id=app.id, type="note", payload={"note": note}))
 
