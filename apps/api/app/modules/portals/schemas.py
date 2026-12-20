@@ -86,7 +86,21 @@ class AdapterCanaryOut(BaseModel):
     checks: list[AdapterCanaryCheckOut] = []
 
 
+class AdapterMetricsOut(BaseModel):
+    """Real-run quality metrics for an adapter over a bounded window."""
+
+    window_days: int = 30
+    attempts: int = 0
+    submitted: int = 0
+    failed: int = 0
+    handoffs: int = 0
+    success_rate: float = 0.0
+    handoff_rate: float = 0.0
+    avg_latency_ms: float | None = None
+
+
 class AdapterAdminOut(PortalOut):
     account_count: int = 0
     tos_review_status: str | None = None
     canary: AdapterCanaryOut | None = None
+    metrics: AdapterMetricsOut = Field(default_factory=AdapterMetricsOut)

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User
@@ -118,10 +118,12 @@ async def list_consents_endpoint(
 
 @admin_router.get("", response_model=list[AdapterAdminOut])
 async def list_adapters_admin_endpoint(
+    window_days: int = Query(default=30, ge=1, le=365),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user_obj),
 ) -> list[AdapterAdminOut]:
-    return await list_adapters_admin(db, current_user)
+    # Adapter listing may seed missing adapters, so it stays on the primary.
+    return await list_adapters_admin(db, current_user, window_days=window_days)
 
 
 @admin_router.patch("/{adapter_id}", response_model=AdapterAdminOut)

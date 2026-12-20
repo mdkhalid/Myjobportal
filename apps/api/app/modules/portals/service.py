@@ -9,6 +9,7 @@ Disabling an adapter stops new attempts immediately (kill switch).
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlparse
@@ -32,9 +33,11 @@ from app.db.models import (
 from app.integrations.vault import VaultError, VaultNotFoundError
 from app.modules.admin.audit import record_audit
 from app.modules.feature_flags.service import get_environment_flag
+from app.modules.notifications.service import publish_notification
 from app.modules.portals.schemas import (
     AdapterAdminOut,
     AdapterCanaryOut,
+    AdapterMetricsOut,
     ConnectOut,
     ConsentOut,
     PortalAccountOut,
@@ -688,8 +691,80 @@ async def purge_expired_portal_sessions(
     return {"checked": len(rows), "purged": purged}
 
 
+_TERMINAL_APPLY_STAGES = {"submitted", "failed", "skipped", "cancelled"}
+
+
+def _stage_value(stage: Any) -> str:
+    return stage.value if hasattr(stage, "value") else str(stage)
+
+
+def _metrics_from_attempts(attempts: list[Any], window_days: int) -> AdapterMetricsOut:
+    """Aggregate real (non-dry-run) apply attempts into adapter metrics."""
+    counts: dict[str, int] = defaultdict(int)
+    latencies: list[float] = []
+    for attempt in attempts:
+        evidence = attempt.evidence or {}
+        if isinstance(evidence, dict) and evidence.get("dry_run"):
+            continue
+        stage = _stage_value(attempt.stage)
+        counts[stage] += 1
+        if stage in _TERMINAL_APPLY_STAGES and attempt.created_at and attempt.updated_at:
+            latencies.append(
+                max(0.0, (attempt.updated_at - attempt.created_at).total_seconds() * 1000)
+            )
+
+    total = sum(counts.values())
+    terminal = sum(counts[stage] for stage in _TERMINAL_APPLY_STAGES)
+    submitted = counts["submitted"]
+    handoffs = counts["awaiting_user"]
+    return AdapterMetricsOut(
+        window_days=window_days,
+        attempts=total,
+        submitted=submitted,
+        failed=counts["failed"],
+        handoffs=handoffs,
+        success_rate=round(submitted / terminal, 4) if terminal else 0.0,
+        handoff_rate=round(handoffs / total, 4) if total else 0.0,
+        avg_latency_ms=round(sum(latencies) / len(latencies), 1) if latencies else None,
+    )
+
+
+async def _recent_attempts(
+    db: AsyncSession, *, adapter_id: str | None = None, days: int = 30
+) -> list[ApplyAttempt]:
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    stmt = select(ApplyAttempt).where(ApplyAttempt.created_at >= since)
+    if adapter_id is not None:
+        stmt = stmt.where(ApplyAttempt.adapter_id == adapter_id)
+    return list((await db.scalars(stmt)).all())
+
+
+async def adapter_metrics_by_adapter(
+    db: AsyncSession, *, days: int = 30
+) -> dict[str, AdapterMetricsOut]:
+    grouped: dict[str, list[ApplyAttempt]] = defaultdict(list)
+    for attempt in await _recent_attempts(db, days=days):
+        if attempt.adapter_id is not None:
+            grouped[str(attempt.adapter_id)].append(attempt)
+    return {
+        adapter_id: _metrics_from_attempts(attempts, days)
+        for adapter_id, attempts in grouped.items()
+    }
+
+
+async def adapter_metrics(
+    db: AsyncSession, *, adapter_id: str, days: int = 30
+) -> AdapterMetricsOut:
+    return _metrics_from_attempts(
+        await _recent_attempts(db, adapter_id=adapter_id, days=days), days
+    )
+
+
 def _adapter_admin_out(
-    base: PortalOut, adapter: PortalAdapter, account_count: int
+    base: PortalOut,
+    adapter: PortalAdapter,
+    account_count: int,
+    metrics: AdapterMetricsOut,
 ) -> AdapterAdminOut:
     config = dict(adapter.config or {})
     raw_tos = config.get("tos_review_status")
@@ -705,13 +780,17 @@ def _adapter_admin_out(
         account_count=account_count,
         tos_review_status=str(raw_tos) if raw_tos not in (None, "") else None,
         canary=canary_out,
+        metrics=metrics,
     )
 
 
-async def list_adapters_admin(db: AsyncSession, admin: User) -> list[AdapterAdminOut]:
+async def list_adapters_admin(
+    db: AsyncSession, admin: User, *, window_days: int = 30
+) -> list[AdapterAdminOut]:
     require_admin(admin)
     adapters = await ensure_seed_adapters(db)
     await db.commit()
+    metrics = await adapter_metrics_by_adapter(db, days=window_days)
     counts = {
         str(adapter_id): int(count)
         for adapter_id, count in (
@@ -726,7 +805,12 @@ async def list_adapters_admin(db: AsyncSession, admin: User) -> list[AdapterAdmi
     for adapter in adapters:
         base = await _portal_out(db, admin, adapter)
         items.append(
-            _adapter_admin_out(base, adapter, counts.get(str(adapter.id), 0))
+            _adapter_admin_out(
+                base,
+                adapter,
+                counts.get(str(adapter.id), 0),
+                metrics.get(str(adapter.id), AdapterMetricsOut(window_days=window_days)),
+            )
         )
     return items
 
@@ -755,7 +839,12 @@ async def set_adapter_status(
         select(func.count(PortalAccount.id)).where(PortalAccount.adapter_id == adapter.id)
     )
     base = await _portal_out(db, admin, adapter)
-    return _adapter_admin_out(base, adapter, int(counts or 0))
+    return _adapter_admin_out(
+        base,
+        adapter,
+        int(counts or 0),
+        await adapter_metrics(db, adapter_id=str(adapter.id)),
+    )
 
 
 async def run_adapter_canary(
@@ -828,7 +917,10 @@ async def run_adapter_canary(
             user_id=str(admin.id),
             type="adapter.drift_detected",
             title="Adapter drift detected",
-            body=f"Adapter {adapter.domain} has drift: {', '.join(result.failure_reasons) or 'unknown'}.",
+            body=(
+                f"Adapter {adapter.domain} has drift: "
+                f"{', '.join(result.failure_reasons) or 'unknown'}."
+            ),
             payload={
                 "adapter_id": str(adapter.id),
                 "domain": adapter.domain,
@@ -845,4 +937,9 @@ async def run_adapter_canary(
         select(func.count(PortalAccount.id)).where(PortalAccount.adapter_id == adapter.id)
     )
     base = await _portal_out(db, admin, adapter)
-    return _adapter_admin_out(base, adapter, int(counts or 0))
+    return _adapter_admin_out(
+        base,
+        adapter,
+        int(counts or 0),
+        await adapter_metrics(db, adapter_id=str(adapter.id)),
+    )
