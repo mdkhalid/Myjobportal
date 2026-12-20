@@ -21,7 +21,8 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://myjobportal:myjobportal_dev@localhost:15432/myjobportal"
     )
     database_url_read: str | None = None  # read replica URL; defaults to database_url if not set
-    pgbouncer_dsn: str | None = None  # e.g. "postgresql+psycopg://user:pass@pgbouncer:5432/db"; when set, wraps database_url in PgBouncer
+    # When set, writes route through PgBouncer instead of database_url.
+    pgbouncer_dsn: str | None = None  # e.g. postgresql+psycopg://user:pass@pgbouncer:5432/db
     redis_url: str = "redis://localhost:6379/0"
 
     s3_endpoint: str = "http://localhost:9000"
@@ -50,6 +51,10 @@ class Settings(BaseSettings):
     # Async memory export (F-MEM-04): days a finished export stays
     # downloadable; <= 0 means downloads never expire.
     memory_export_retention_days: int = 7
+
+    # Data archive lifecycle (F-PHASE3-07): archived rows stay queryable for
+    # this long before purge_archive removes them (default ~7 years).
+    archive_retention_days: int = 2555
 
     # Break-glass user-memory access (F-ADM-07): default/max grant TTL.
     break_glass_ttl_minutes: int = 60

@@ -1,15 +1,10 @@
-# Retention jobs module
+# Retention and archive jobs (F-PHASE3-03/F-PHASE3-07)
 
-from .management import (
-    purge_matches,
-    purge_generations,
-    purge_task_runs,
-    purge_batch_items,
-)
+from .archive import ARCHIVE_TABLES, archive_all, archive_table, purge_archive
 
 __all__ = [
-    "purge_matches",
-    "purge_generations",
-    "purge_task_runs",
-    "purge_batch_items",
+    "ARCHIVE_TABLES",
+    "archive_all",
+    "archive_table",
+    "purge_archive",
 ]

@@ -1,22 +1,21 @@
-"""Retention jobs for purging old data beyond configurable TTL (F-PHASE3-03).
+"""Retention and archive management commands.
 
-This module provides management commands for scheduled cleanup of active
-rows (matches, generations, task_runs, batch_items) beyond their TTL. Older
-data is archived first by the F-PHASE3-07 archive commands; see
-``app.modules.retention.archive``.
+Purge commands delete active rows beyond their TTL. Archive commands first
+copy the minimal viable fields into ``archive.*`` (F-PHASE3-07) and only
+delete live rows when ``--delete`` is supplied. ``purge_archive`` removes
+archived rows once their compliance retention window has expired.
 
-Usage (via subprocess or cron):
+Usage:
     python -m app.modules.retention.management purge_matches --ttl-months 12
-    python -m app.modules.retention.management purge_generations --ttl-months 6
-    python -m app.modules.retention.management purge_task_runs --ttl-months 3
-    python -m app.modules.retention.management purge_batch_items --ttl-months 3
+    python -m app.modules.retention.management archive_matches --cutoff-days 365 --delete
+    python -m app.modules.retention.management archive_all --cutoff-days 90
+    python -m app.modules.retention.management purge_archive
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-import sys
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -24,18 +23,23 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import BatchItem, Generation, Match, TaskRun
+from app.modules.retention.archive import archive_all, archive_table, purge_archive
 
-ARG_PARSER = argparse.ArgumentParser(
-    description="Retention job management commands",
-    fromfile_prefix_chars="@",
-)
-
-COMMANDS: dict[str, tuple[Any, int]] = {
+PURGE_COMMANDS: dict[str, tuple[Any, int]] = {
     "purge_matches": (Match, 12),
     "purge_generations": (Generation, 6),
     "purge_task_runs": (TaskRun, 3),
     "purge_batch_items": (BatchItem, 3),
 }
+
+ARCHIVE_COMMANDS: dict[str, tuple[str, int]] = {
+    "archive_matches": ("matches", 360),
+    "archive_generations": ("generations", 180),
+    "archive_task_runs": ("task_runs", 90),
+    "archive_batch_items": ("batch_items", 90),
+}
+
+ARCHIVE_ALL_CUTOFF_DAYS = 90
 
 
 def _get_ttl_date(ttl_months: int | None) -> datetime | None:
@@ -86,27 +90,54 @@ async def purge_batch_items(db: AsyncSession, ttl_months: int | None = None) -> 
     return await _purge_table(db, BatchItem, ttl_months, "batch_items")
 
 
+_PURGE_FNS = {
+    "purge_matches": purge_matches,
+    "purge_generations": purge_generations,
+    "purge_task_runs": purge_task_runs,
+    "purge_batch_items": purge_batch_items,
+}
+
+
+async def _purge_for_name(db: AsyncSession, name: str, ttl_months: int) -> dict[str, object]:
+    return await _PURGE_FNS[name](db, ttl_months=ttl_months)
+
+
 async def purge_all(db: AsyncSession) -> dict[str, object]:
     """Purge every retention-managed table using its default TTL."""
     return {
         name: await _purge_for_name(db, name, default_ttl)
-        for name, (_model, default_ttl) in COMMANDS.items()
+        for name, (_model, default_ttl) in PURGE_COMMANDS.items()
     }
 
 
-async def _purge_for_name(db: AsyncSession, name: str, ttl_months: int) -> dict[str, object]:
-    purge_fn = {
-        "purge_matches": purge_matches,
-        "purge_generations": purge_generations,
-        "purge_task_runs": purge_task_runs,
-        "purge_batch_items": purge_batch_items,
-    }[name]
-    return await purge_fn(db, ttl_months=ttl_months)
+def _add_archive_args(parser: argparse.ArgumentParser, default_days: int) -> None:
+    parser.add_argument(
+        "--cutoff-days",
+        type=int,
+        default=default_days,
+        help=f"Archive rows older than this many days (default: {default_days})",
+    )
+    parser.add_argument(
+        "--retention-days",
+        type=int,
+        default=None,
+        help="Archive retention window (default: archive_retention_days)",
+    )
+    parser.add_argument(
+        "--delete",
+        action="store_true",
+        help="Delete live rows after their archive copy is confirmed",
+    )
 
 
-def _main() -> None:
-    subparsers = ARG_PARSER.add_subparsers(dest="command", required=True)
-    for name, (_model, default_ttl) in COMMANDS.items():
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Retention and archive job management commands",
+        fromfile_prefix_chars="@",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    for name, (_model, default_ttl) in PURGE_COMMANDS.items():
         subparser = subparsers.add_parser(name, help=f"Purge old {name.removeprefix('purge_')}")
         subparser.add_argument(
             "--ttl-months",
@@ -115,16 +146,59 @@ def _main() -> None:
             help=f"TTL in months (default: {default_ttl})",
         )
 
-    args = ARG_PARSER.parse_args()
+    purge_all_parser = subparsers.add_parser("purge_all", help="Purge all tables with default TTLs")
+    purge_all_parser.set_defaults()
 
-    async def _run() -> None:
-        from app.db.session import async_session_factory
+    for name, (_table, default_days) in ARCHIVE_COMMANDS.items():
+        subparser = subparsers.add_parser(
+            name, help=f"Archive old {name.removeprefix('archive_')}"
+        )
+        _add_archive_args(subparser, default_days)
 
-        async with async_session_factory() as db:
-            result = await _purge_for_name(db, args.command, args.ttl_months)
-            print(f"Retention: {result}")
+    archive_all_parser = subparsers.add_parser(
+        "archive_all", help="Archive all tables with a shared cutoff"
+    )
+    _add_archive_args(archive_all_parser, ARCHIVE_ALL_CUTOFF_DAYS)
 
-    asyncio.run(_run())
+    subparsers.add_parser(
+        "purge_archive", help="Delete archived rows past their retention deadline"
+    )
+    return parser
+
+
+async def _run_command(args: argparse.Namespace) -> object:
+    from app.db.session import async_session_factory
+
+    async with async_session_factory() as db:
+        if args.command in _PURGE_FNS:
+            return await _purge_for_name(db, args.command, args.ttl_months)
+        if args.command == "purge_all":
+            return await purge_all(db)
+        if args.command == "archive_all":
+            return await archive_all(
+                db,
+                cutoff_days=args.cutoff_days,
+                delete_live=args.delete,
+                retention_days=args.retention_days,
+            )
+        if args.command in ARCHIVE_COMMANDS:
+            table_name = ARCHIVE_COMMANDS[args.command][0]
+            return await archive_table(
+                db,
+                table_name,
+                cutoff_days=args.cutoff_days,
+                delete_live=args.delete,
+                retention_days=args.retention_days,
+            )
+        if args.command == "purge_archive":
+            return await purge_archive(db)
+        raise ValueError(f"unknown command: {args.command}")
+
+
+def _main() -> None:
+    args = _build_parser().parse_args()
+    result = asyncio.run(_run_command(args))
+    print(f"Retention: {result}")
 
 
 if __name__ == "__main__":
