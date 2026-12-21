@@ -16,6 +16,7 @@ from app.modules.batches.service import (
     get_batch,
     list_batches,
     pause_batch,
+    retry_failed_items,
     retry_item,
     start_batch,
 )
@@ -86,6 +87,15 @@ async def cancel_batch_endpoint(
     current_user: User = Depends(get_current_user_obj),
 ) -> BatchDetailOut:
     return await cancel_batch(db, current_user, batch_id)
+
+
+@router.post("/{batch_id}/retry-failed", response_model=BatchDetailOut)
+async def retry_failed_items_endpoint(
+    batch_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> BatchDetailOut:
+    return await retry_failed_items(db, current_user, batch_id)
 
 
 @router.post("/{batch_id}/items/{item_id}/retry", response_model=BatchDetailOut)

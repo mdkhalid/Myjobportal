@@ -26,6 +26,7 @@ from app.modules.batches.service import (
     cancel_batch,
     create_batch,
     get_batch,
+    retry_failed_items,
     retry_item,
     start_batch,
 )
@@ -297,6 +298,40 @@ async def main() -> int:
         _check(retried.succeeded == 2 and retried.failed == 0, "retry must heal the batch")
         retried_item = next(i for i in retried.items if i.id == failed_item.id)
         _check(retried_item.attempts == 2, f"attempts must increment: {retried_item.attempts}")
+
+        # Incremental rerun: a second batch with both jobs failing is healed by
+        # retry_failed_items, which touches only failed items.
+        second = await create_batch(
+            db, user, BatchCreateRequest(resume_id=str(resume.id), selection=selection)
+        )
+
+        async def always_fails(
+            db_, user_, *, job_id, resume_id, gen_type="tailored_resume", style="classic"
+        ):
+            raise RuntimeError("boom: generator unavailable for both")
+
+        batch_service.request_generation = always_fails  # type: ignore[misc]
+        try:
+            failed_batch = await start_batch(db, user, second.id)
+        finally:
+            batch_service.request_generation = original  # type: ignore[misc]
+        _check(
+            failed_batch.succeeded == 0 and failed_batch.failed == 2,
+            f"both items must fail in isolation: {failed_batch}",
+        )
+
+        healed = await retry_failed_items(db, user, second.id)
+        _check(
+            healed.succeeded == 2 and healed.failed == 0,
+            f"bulk retry must heal the batch: {healed}",
+        )
+        _check(
+            all(i.stage == "generated" for i in healed.items),
+            "incremental rerun must leave every item generated",
+        )
+        # A further bulk retry with no failures is a no-op.
+        noop = await retry_failed_items(db, user, second.id)
+        _check(noop.status == "completed" and noop.failed == 0, "no-op retry must stay completed")
 
         # All-mode resolves from matches server-side, excluding dismissed/applied.
         all_created = await create_batch(

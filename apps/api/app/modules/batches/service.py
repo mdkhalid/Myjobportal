@@ -26,6 +26,7 @@ from app.db.models import (
     Batch,
     BatchItem,
     BatchStatus,
+    Generation,
     GenStatus,
     Job,
     Match,
@@ -43,11 +44,11 @@ from app.modules.batches.schemas import (
     PreflightOut,
     PreflightQuotaOut,
 )
+from app.modules.feature_flags.service import get_environment_flag
 from app.modules.generation.service import request_generation
 from app.modules.notifications.service import publish_event
 from app.modules.portals.service import has_consent, normalize_domain
 from app.modules.usage.service import enforce_daily_batch_cap, get_user_quotas
-from app.modules.feature_flags.service import get_environment_flag
 
 RUNNING_STAGES = {
     ApplyStage.generating_resume,
@@ -522,7 +523,41 @@ async def cancel_batch(db: AsyncSession, user: User, batch_id: str) -> BatchDeta
     return _detail_out(await _owned_batch(db, user, batch_id))
 
 
-async def retry_item(db: AsyncSession, user: User, batch_id: str, item_id: str) -> BatchDetailOut:
+async def _reusable_generation(
+    db: AsyncSession, user: User, item: BatchItem
+) -> str | None:
+    """A succeeded generation for this item can be reused on a rerun.
+
+    Avoids regenerating (and re-metering) work that already succeeded, which
+    is what makes retries incremental rather than a full batch replay.
+    """
+    if not item.generation_id:
+        return None
+    generation = await db.get(Generation, str(item.generation_id))
+    if (
+        generation is None
+        or generation.status != GenStatus.succeeded
+        or str(generation.user_id) != str(user.id)
+        or str(generation.job_id) != str(item.job_id)
+    ):
+        return None
+    return str(generation.id)
+
+
+async def _finish_running_batch(db: AsyncSession, user: User, batch_id: str) -> BatchDetailOut:
+    batch = await _owned_batch(db, user, batch_id)
+    if _status_value(batch.status) == "running":
+        batch.status = BatchStatus.completed
+        batch.finished_at = _now()
+        _recount(batch)
+        await db.commit()
+        batch = await _owned_batch(db, user, batch_id)
+    return _detail_out(batch)
+
+
+async def _queue_retry(
+    db: AsyncSession, user: User, batch_id: str, item_id: str
+) -> None:
     batch = await _owned_batch(db, user, batch_id)
     item = next((i for i in batch.items if str(i.id) == item_id), None)
     if item is None:
@@ -532,26 +567,58 @@ async def retry_item(db: AsyncSession, user: User, batch_id: str, item_id: str) 
     if item.stage != ApplyStage.failed:
         raise ApiError(409, "INVALID_STATE", "Only failed items can be retried.")
 
+    reusable = await _reusable_generation(db, user, item)
     item.stage = ApplyStage.queued
     item.error = None
-    item.generation_id = None
     item.finished_at = None
+    if reusable:
+        # Keep the successful generation and skip regeneration entirely.
+        item.generation_id = reusable
+        item.stage = ApplyStage.generated
+        item.message = "Reused previously generated resume"
+        item.attempts = int(item.attempts or 0)
+    else:
+        item.generation_id = None
     if _status_value(batch.status) in ("completed", "failed"):
         batch.status = BatchStatus.running
         batch.finished_at = None
     _recount(batch)
     await db.commit()
+    if not reusable:
+        await _run_item(db, user, batch_id, item_id)
 
-    await _run_item(db, user, batch_id, item_id)
 
+async def retry_item(db: AsyncSession, user: User, batch_id: str, item_id: str) -> BatchDetailOut:
+    """Retry one failed item; reuse its generation when it already succeeded."""
+    await _queue_retry(db, user, batch_id, item_id)
+    return await _finish_running_batch(db, user, batch_id)
+
+
+async def retry_failed_items(db: AsyncSession, user: User, batch_id: str) -> BatchDetailOut:
+    """Incrementally heal a batch: rerun only failed items, leave the rest.
+
+    Succeeded/generated/cancelled items are never touched, so a partial
+    failure can be repaired without replaying the whole batch. Cancellation
+    is checked before each item, matching the start/resume loop.
+    """
     batch = await _owned_batch(db, user, batch_id)
-    if _status_value(batch.status) == "running":
-        batch.status = BatchStatus.completed
-        batch.finished_at = _now()
-        _recount(batch)
-        await db.commit()
-        batch = await _owned_batch(db, user, batch_id)
-    return _detail_out(batch)
+    if _status_value(batch.status) == "cancelled":
+        raise ApiError(409, "INVALID_STATE", "A cancelled batch cannot be retried.")
+    failed_ids = [str(i.id) for i in batch.items if i.stage == ApplyStage.failed]
+    if not failed_ids:
+        return _detail_out(batch)
+
+    batch.status = BatchStatus.running
+    batch.finished_at = None
+    await db.commit()
+    for item_id in failed_ids:
+        current = await _owned_batch(db, user, batch_id)
+        if _status_value(current.status) == "cancelled":
+            break
+        item = next((i for i in current.items if str(i.id) == item_id), None)
+        if item is not None and item.stage == ApplyStage.failed:
+            await _queue_retry(db, user, batch_id, item_id)
+    return await _finish_running_batch(db, user, batch_id)
 
 
 async def get_batch(db: AsyncSession, user: User, batch_id: str) -> BatchDetailOut:
@@ -571,6 +638,7 @@ __all__ = [
     "get_batch",
     "list_batches",
     "pause_batch",
+    "retry_failed_items",
     "retry_item",
     "start_batch",
 ]
