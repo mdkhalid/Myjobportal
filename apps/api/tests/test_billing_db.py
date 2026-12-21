@@ -5,10 +5,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
+from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.models import BillingQuotaUsage, User, UserRole, UserStatus
-from app.db.session import async_session_factory, engine
+from app.db.session import _async_dsn
 from app.modules.billing.schemas import PlanCreate, SubscriptionCreate, WebhookEventCreate
 from app.modules.billing.service import (
     assign_subscription,
@@ -36,7 +39,13 @@ async def _user(db, prefix: str, *, admin: bool = False) -> User:
 
 
 async def _scenarios() -> None:
-    async with async_session_factory() as db:
+    # Dedicated NullPool engine: the shared engine's pooled connections are
+    # bound to the TestClient's event loop in a full-suite run.
+    engine = create_async_engine(
+        _async_dsn(get_settings().database_url), poolclass=NullPool
+    )
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as db:
         admin = await _user(db, "bill-db-admin", admin=True)
         user = await _user(db, "bill-db-user")
 
@@ -115,10 +124,9 @@ async def _scenarios() -> None:
         assert event.status == "ignored"
         assert event.error is not None
 
+    await engine.dispose()
+
 
 def test_billing_service_persistence() -> None:
-    """One event loop for all DB service calls; dispose pooled connections."""
-    try:
-        asyncio.run(_scenarios())
-    finally:
-        asyncio.run(engine.dispose())
+    """One event loop and an isolated engine for all DB service calls."""
+    asyncio.run(_scenarios())

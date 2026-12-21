@@ -6,7 +6,10 @@ from datetime import datetime, timedelta, timezone
 
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
+from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.core.security import create_access_token, hash_password
 from app.db.models import (
@@ -22,7 +25,7 @@ from app.db.models import (
     UserRole,
     UserStatus,
 )
-from app.db.session import async_session_factory, engine
+from app.db.session import _async_dsn, get_db
 from app.main import app
 from app.modules.agent.apply_service import _checklist
 from app.modules.applications.service import kill_application, schedule_followup, update_application
@@ -30,7 +33,19 @@ from app.modules.applications.service import kill_application, schedule_followup
 
 async def _scenario() -> None:
     suffix = uuid.uuid4().hex[:8]
-    async with async_session_factory() as db:
+    # Isolated engine + get_db override: the shared pooled connections belong
+    # to the TestClient's loop during a full-suite run.
+    engine = create_async_engine(
+        _async_dsn(get_settings().database_url), poolclass=NullPool
+    )
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def _test_db():
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _test_db
+    async with factory() as db:
         user = User(
             email=f"kill-{suffix}@example.com",
             password_hash=hash_password("correct-horse-battery"),
@@ -143,9 +158,9 @@ async def _scenario() -> None:
         assert checks["application_not_killed"] is False
         assert "application_killed" in violations
 
+    app.dependency_overrides.clear()
+    await engine.dispose()
+
 
 def test_kill_switch_blocks_followups_and_unattended_apply() -> None:
-    try:
-        asyncio.run(_scenario())
-    finally:
-        asyncio.run(engine.dispose())
+    asyncio.run(_scenario())
