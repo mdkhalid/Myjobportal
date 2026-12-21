@@ -3,10 +3,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.db.models import (
     Application,
@@ -257,7 +258,9 @@ async def schedule_followup(
     budget_ceiling = settings.monthly_budget_usd
 
     # Count applications submitted this month for this user
-    month_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    month_start = datetime.now(timezone.utc).replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0
+    )
     app_count = await db.scalar(
         select(func.count(Application.id))
         .where(Application.user_id == user.id)
@@ -274,12 +277,19 @@ async def schedule_followup(
     )
 
     exceed_limit = app_count + 1 > app_limit if app_limit > 0 else False
-    exceed_budget = (cost_count + 1) * 1.0 > budget_ceiling if budget_ceiling > 0 else False  # $1 per app default
+    # $1 per app until a paid generation/browser provider reports real cost.
+    exceed_budget = (cost_count + 1) * 1.0 > budget_ceiling if budget_ceiling > 0 else False
 
     if exceed_limit:
-        raise ApiError(422, "APPLICATION_LIMIT_EXCEEDED", f"Monthly application limit ({app_limit}) would be exceeded.")
+        raise ApiError(
+            422,
+            "APPLICATION_LIMIT_EXCEEDED",
+            f"Monthly application limit ({app_limit}) would be exceeded.",
+        )
     if exceed_budget:
-        raise ApiError(422, "BUDGET_EXCEEDED", f"Monthly budget (${budget_ceiling:.2f}) would be exceeded.")
+        raise ApiError(
+            422, "BUDGET_EXCEEDED", f"Monthly budget (${budget_ceiling:.2f}) would be exceeded."
+        )
 
     db.add(
         ApplicationEvent(
@@ -294,5 +304,7 @@ async def schedule_followup(
         "application_id": str(app.id),
         "next_action_at": parsed_dt.isoformat(),
         "monthly_applications_submitted": app_count + 1,
-        "monthly_budget_remaining": round(budget_ceiling - (cost_count + 1) * 1.0, 2) if budget_ceiling > 0 else -1,
+        "monthly_budget_remaining": (
+            round(budget_ceiling - (cost_count + 1) * 1.0, 2) if budget_ceiling > 0 else -1
+        ),
     }

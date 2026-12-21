@@ -38,14 +38,11 @@ No calendar estimates — phases are **ordered by dependency** and each has obje
 ## Phase 4 — Billing & polish 🔄
 - **Budget/hard cap followup** — `POST /applications/{application_id}/followup` enforces `monthly_application_limit` and `monthly_budget_usd` caps before scheduling a followup; `schedule_followup` service function validates remaining quota/budget before setting `next_action_at`; `FollowupResponse` returned with remaining quota/budget info
 - **Kill switch (F-ADM-04 / F-BATCH-05)** — `AppStatus.killed` added to allowed transitions; `update_application` transitions an application to `killed` status, sets `killed_at` timestamp, and records an `ApplicationEvent` of type `killed`; always-visible kill switch for unattended apply (pending full re-integration)
-- **Billing/subscriptions system** — in progress: plans, quotas, invoices, webhooks
-  - `app/modules/billing/schemas.py` — Plan, PlanCreate, PlanUpdate, Invoice, InvoiceCreate, WebhookEvent, UserQuota models
-  - `app/modules/billing/service.py` — create plan, get user quota, check application limit, record application, handle webhooks
-  - `app/modules/billing/router.py` — FastAPI routes for all billing operations
-- **Next buildable #1:** F-billing subscriptions system — plans, quotas, invoices, webhooks
-- **Next buildable #2:** F-kill switch refinement — AppStatus.killed + kill switch logic re-integration
+- **Billing/subscriptions system ✅** — plans, subscriptions, monthly quota usage, invoices, and webhook deliveries are persisted (`phase4_001`, RLS + app-role grants). Admin plan/invoice/subscription management under `/admin/billing`; user quota + `check-limit` endpoints; secret-guarded (`BILLING_WEBHOOK_SECRET`), idempotent webhook receiver; settings-backed quota defaults keep users without a plan unchanged. Fix: missing `get_settings`/`func` imports in the F-ADM-03 followup path, and a stray trailing comma that broke `Application.next_action_at`.
+- **Next buildable #1:** F-kill switch refinement — `AppStatus.killed` + kill switch logic re-integration (enum/migration, terminal transition, `killed_at`, `killed` event, unattended-apply guard, tests)
+- **Next buildable #2:** incremental rerun polish (Phase 4 exit gate; batch retry/idempotency review)
 
 ## Just completed:
-F-ADM-03 admin usage date/purpose filters — `GET /admin/llm/usage` with `date_from`/`date_to` range and `group_by` model/purpose/user breakdowns. Application followup with budget/hard cap enforcement also completed. Billing schemas, service, and router created.
+F-billing subscriptions system — operational persistence + authz for plans/quotas/invoices/webhooks (`phase4_001`), wired routers under `/api/v1`, 6 billing tests (`test_billing_api.py`, `test_billing_db.py`). Kill switch still pending: `killed_at` exists on the ORM but has no migration, and `AppStatus.killed` is not re-integrated.
 
 ---

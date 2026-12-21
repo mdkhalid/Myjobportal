@@ -16,6 +16,9 @@ from app.modules.agent.router import router as agent_router
 from app.modules.applications.router import router as applications_router
 from app.modules.auth.router import router as auth_router
 from app.modules.batches.router import router as batches_router
+from app.modules.billing.router import admin_router as billing_admin_router
+from app.modules.billing.router import router as billing_router
+from app.modules.billing.router import webhook_router as billing_webhook_router
 from app.modules.generation.router import router as generation_router
 from app.modules.ingestion.router import router as ingestion_router
 from app.modules.jobs.router import router as jobs_router
@@ -117,6 +120,9 @@ def create_app() -> FastAPI:
     app.include_router(memory_router, prefix="/api/v1")
     app.include_router(agent_router, prefix="/api/v1")
     app.include_router(batches_router, prefix="/api/v1")
+    app.include_router(billing_router, prefix="/api/v1")
+    app.include_router(billing_webhook_router, prefix="/api/v1")
+    app.include_router(billing_admin_router, prefix="/api/v1")
     app.include_router(portals_router, prefix="/api/v1")
     app.include_router(consents_router, prefix="/api/v1")
     app.include_router(portals_admin_router, prefix="/api/v1")

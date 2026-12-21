@@ -87,6 +87,9 @@ class Settings(BaseSettings):
     vault_data_dir: str = ""
     portal_session_ttl_seconds: int = 3600
 
+    # Billing webhook receiver (Phase 4): empty = fail closed (503).
+    billing_webhook_secret: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

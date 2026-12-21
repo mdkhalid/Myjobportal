@@ -13,6 +13,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -571,7 +572,7 @@ class Application(Base):
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cover_letter_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    next_action_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True),
+    next_action_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     killed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -1336,11 +1337,169 @@ class FeatureFlag(Base):
     )
 
 
+class BillingPlan(Base):
+    """Subscription plan catalog (Phase 4 billing).
+
+    Deployment-global configuration: no user-owned rows. Quotas of ``0`` mean
+    "unlimited" so a free tier can be represented without a separate flag.
+    Admin authorization is enforced in the API layer.
+    """
+
+    __tablename__ = "billing_plans"
+    __table_args__ = (UniqueConstraint("name", name="uq_billing_plans_name"),)
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    price_monthly: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    price_annual: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    features: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    quota_monthly_applications: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    quota_monthly_generations: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    quota_monthly_budget_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    trial_period_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    trial_allowed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class BillingSubscription(Base):
+    """A user's plan assignment (Phase 4 billing).
+
+    One row per user; the plan catalog holds the quota values so changing a
+    plan affects every subscriber without rewriting user rows.
+    """
+
+    __tablename__ = "billing_subscriptions"
+
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    plan_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("billing_plans.id", ondelete="RESTRICT"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
+    trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    current_period_start: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    current_period_end: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class BillingQuotaUsage(Base):
+    """Per-user, per-calendar-month usage counters (Phase 4 billing).
+
+    One row per ``(user_id, period_start)``; a new month creates a fresh row
+    so historical usage is retained for invoicing/audit.
+    """
+
+    __tablename__ = "billing_quota_usage"
+    __table_args__ = (
+        UniqueConstraint("user_id", "period_start", name="uq_billing_quota_user_period"),
+        Index("ix_billing_quota_usage_user_period", "user_id", "period_start"),
+    )
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    applications_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    generations_used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    budget_used_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class BillingInvoice(Base):
+    """Invoice record (Phase 4 billing).
+
+    ``external_id`` is the payment-provider identifier used to dedupe
+    invoices created from repeated webhook deliveries.
+    """
+
+    __tablename__ = "billing_invoices"
+    __table_args__ = (
+        UniqueConstraint("external_id", name="uq_billing_invoices_external_id"),
+        Index("ix_billing_invoices_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    plan_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("billing_plans.id", ondelete="RESTRICT"), nullable=False
+    )
+    external_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    amount: Mapped[float] = mapped_column(Float, nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="usd")
+    status_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class BillingWebhookEvent(Base):
+    """Idempotent log of processed billing webhook deliveries (Phase 4 billing)."""
+
+    __tablename__ = "billing_webhook_events"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    event: Mapped[str] = mapped_column(String(64), nullable=False)
+    external_id: Mapped[str | None] = mapped_column(
+        String(128), nullable=True, unique=True
+    )
+    data: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="processed")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 __all__ = [
     "AgentRun",
     "AgentStep",
     "AppMethod",
     "AuditLog",
+    "BillingInvoice",
+    "BillingPlan",
+    "BillingQuotaUsage",
+    "BillingSubscription",
+    "BillingWebhookEvent",
     "BreakGlassGrant",
     "FeatureFlag",
     "ApplicationAnswer",
