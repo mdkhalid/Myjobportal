@@ -10,10 +10,12 @@ from app.modules.applications.schemas import (
     EventOut,
     FollowupRequest,
     FollowupResponse,
+    KillRequest,
 )
 from app.modules.applications.service import (
     create_application,
     get_application,
+    kill_application,
     list_applications,
     list_events,
     schedule_followup,
@@ -76,6 +78,18 @@ async def patch_application_endpoint(
         note=payload.note,
         next_action_at=payload.next_action_at,
         notes=payload.notes,
+    )
+
+
+@router.post("/{application_id}/kill", response_model=ApplicationOut)
+async def kill_application_endpoint(
+    application_id: str,
+    payload: KillRequest | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> ApplicationOut:
+    return await kill_application(
+        db, current_user, application_id, reason=payload.reason if payload else None
     )
 
 

@@ -111,6 +111,7 @@ class AppStatus(str, enum.Enum):
     offer = "offer"
     rejected = "rejected"
     withdrawn = "withdrawn"
+    killed = "killed"
 
 
 class AppMethod(str, enum.Enum):

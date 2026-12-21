@@ -26,13 +26,29 @@ from app.modules.jobs.service import _card
 from app.modules.usage.service import enforce_application_quota
 
 ALLOWED_TRANSITIONS: dict[AppStatus, set[AppStatus]] = {
-    AppStatus.draft: {AppStatus.ready, AppStatus.submitted, AppStatus.withdrawn},
-    AppStatus.ready: {AppStatus.submitted, AppStatus.withdrawn},
-    AppStatus.submitted: {AppStatus.interview, AppStatus.rejected, AppStatus.withdrawn},
-    AppStatus.interview: {AppStatus.offer, AppStatus.rejected, AppStatus.withdrawn},
+    AppStatus.draft: {
+        AppStatus.ready,
+        AppStatus.submitted,
+        AppStatus.withdrawn,
+        AppStatus.killed,
+    },
+    AppStatus.ready: {AppStatus.submitted, AppStatus.withdrawn, AppStatus.killed},
+    AppStatus.submitted: {
+        AppStatus.interview,
+        AppStatus.rejected,
+        AppStatus.withdrawn,
+        AppStatus.killed,
+    },
+    AppStatus.interview: {
+        AppStatus.offer,
+        AppStatus.rejected,
+        AppStatus.withdrawn,
+        AppStatus.killed,
+    },
     AppStatus.offer: set(),
     AppStatus.rejected: set(),
     AppStatus.withdrawn: set(),
+    AppStatus.killed: set(),  # terminal: no transitions out of the kill switch
 }
 
 
@@ -62,6 +78,7 @@ def _app_out(app: Application, job: Job | None) -> ApplicationOut:
         status=_status_value(app.status),
         method=_method_value(app.method),
         applied_at=app.applied_at.isoformat() if app.applied_at else None,
+        killed_at=app.killed_at.isoformat() if app.killed_at else None,
         notes=app.notes,
         next_action_at=app.next_action_at.isoformat() if app.next_action_at else None,
         created_at=app.created_at.isoformat() if app.created_at else None,
@@ -203,6 +220,12 @@ async def update_application(
                 409, "INVALID_STATE", f"Cannot move from {current.value} to {new_status.value}."
             )
         if new_status != current:
+            if new_status == AppStatus.killed and next_action_at:
+                raise ApiError(
+                    422,
+                    "VALIDATION_ERROR",
+                    "Cannot schedule a followup on a killed application.",
+                )
             payload: dict[str, Any] = {"from": current.value, "to": new_status.value}
             if note:
                 payload["note"] = note
@@ -210,6 +233,22 @@ async def update_application(
             app.status = new_status
             if new_status == AppStatus.submitted and app.applied_at is None:
                 app.applied_at = datetime.now(timezone.utc)
+            if new_status == AppStatus.killed:
+                killed_at = datetime.now(timezone.utc)
+                app.killed_at = killed_at
+                app.next_action_at = None
+                db.add(
+                    ApplicationEvent(
+                        application_id=app.id,
+                        type="killed",
+                        payload={
+                            "from": current.value,
+                            "killed_at": killed_at.isoformat(),
+                            "killed_by": str(user.id),
+                            "reason": note or None,
+                        },
+                    )
+                )
     elif note:
         db.add(ApplicationEvent(application_id=app.id, type="note", payload={"note": note}))
 
@@ -224,6 +263,56 @@ async def update_application(
 
     await db.commit()
     await db.refresh(app)
+    job = await _job_for(db, str(app.job_id))
+    return _app_out(app, job)
+
+
+async def kill_application(
+    db: AsyncSession,
+    user: User,
+    application_id: str,
+    *,
+    reason: str | None = None,
+) -> ApplicationOut:
+    """Always-visible kill switch: stop followups and unattended apply.
+
+    Idempotent — killing an already-killed application is a no-op and does
+    not add a second audit event.
+    """
+    app = await db.get(Application, application_id)
+    if app is None or str(app.user_id) != str(user.id):
+        raise ApiError(404, "NOT_FOUND", "Application not found.")
+    current = app.status if isinstance(app.status, AppStatus) else AppStatus(str(app.status))
+    if current != AppStatus.killed:
+        if AppStatus.killed not in ALLOWED_TRANSITIONS.get(current, set()):
+            raise ApiError(
+                409, "INVALID_STATE", f"Cannot move from {current.value} to killed."
+            )
+        killed_at = datetime.now(timezone.utc)
+        db.add(
+            ApplicationEvent(
+                application_id=app.id,
+                type="status_changed",
+                payload={"from": current.value, "to": AppStatus.killed.value},
+            )
+        )
+        app.status = AppStatus.killed
+        app.killed_at = killed_at
+        app.next_action_at = None
+        db.add(
+            ApplicationEvent(
+                application_id=app.id,
+                type="killed",
+                payload={
+                    "from": current.value,
+                    "killed_at": killed_at.isoformat(),
+                    "killed_by": str(user.id),
+                    "reason": reason or None,
+                },
+            )
+        )
+        await db.commit()
+        await db.refresh(app)
     job = await _job_for(db, str(app.job_id))
     return _app_out(app, job)
 
@@ -246,6 +335,9 @@ async def schedule_followup(
     app = await db.get(Application, application_id)
     if app is None or str(app.user_id) != str(user.id):
         raise ApiError(404, "NOT_FOUND", "Application not found.")
+    current = app.status if isinstance(app.status, AppStatus) else AppStatus(str(app.status))
+    if current == AppStatus.killed:
+        raise ApiError(409, "APPLICATION_KILLED", "Application was killed; followups are disabled.")
     try:
         parsed_dt = datetime.fromisoformat(next_action_at.replace("Z", "+00:00"))
     except ValueError as exc:

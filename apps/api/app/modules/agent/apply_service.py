@@ -169,6 +169,13 @@ async def _checklist(
     if already_applied:
         violations.append("already_applied")
 
+    # Always-visible kill switch: a killed application blocks unattended
+    # apply (dry runs too), until the user explicitly re-activates it.
+    killed = app_status == AppStatus.killed.value
+    checks["application_not_killed"] = not killed
+    if killed:
+        violations.append("application_killed")
+
     allowlisted = adapter is not None and adapter.status == "active"
     checks["adapter_allowlisted"] = allowlisted
     if not allowlisted:

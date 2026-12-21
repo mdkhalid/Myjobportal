@@ -28,10 +28,17 @@ class ApplicationOut(BaseModel):
     status: str
     method: str
     applied_at: str | None = None
+    killed_at: str | None = None
     notes: str | None = None
     next_action_at: str | None = None
     created_at: str | None = None
     updated_at: str | None = None
+
+
+class KillRequest(BaseModel):
+    """Stop unattended work on an application (always-visible kill switch)."""
+
+    reason: str | None = None
 
 
 class FollowupRequest(BaseModel):

@@ -283,7 +283,10 @@ Items include job card, resume title, status, `applied_at`, `next_action_at`.
 ```json
 { "status": "interview", "note": "Phone screen scheduled", "next_action_at": "..." }
 ```
-Validates transitions. `409 INVALID_STATE` on illegal moves.
+Validates transitions. `409 INVALID_STATE` on illegal moves. `killed` is terminal (`phase4_002`): it sets `killed_at`, clears `next_action_at`, and audits a `killed` event.
+
+### POST `/applications/{id}/kill`
+Optional body `{ "reason": "..." }` → application with `status: "killed"`, `killed_at`, and `next_action_at: null`. Idempotent (a second call adds no duplicate `killed` event). `POST /applications/{id}/followup` then returns `409 APPLICATION_KILLED`, and unattended apply preflight fails closed with `application_killed`.
 
 ### GET `/applications/{id}/events` → timeline (append-only):
 ```json
