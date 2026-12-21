@@ -102,11 +102,17 @@ def _item_out(item: BatchItem) -> BatchItemOut:
 
 
 def _batch_out(batch: Batch) -> BatchOut:
+    options = batch.options or {}
+    # Normalize options to dict if it's a Pydantic model
+    if hasattr(options, 'model_dump'):
+        options = options.model_dump()
+    elif hasattr(options, 'dict'):
+        options = options.dict()
     return BatchOut(
         id=str(batch.id),
         status=_status_value(batch.status),
         selection=dict(batch.selection or {}),
-        options=dict(batch.options or {}),
+        options=options,
         total=int(batch.total or 0),
         queued=int(batch.queued or 0),
         running=int(batch.running or 0),
@@ -476,10 +482,19 @@ async def start_batch(db: AsyncSession, user: User, batch_id: str) -> BatchDetai
     status = _status_value(batch.status)
     if status in ("completed", "cancelled", "failed", "running"):
         raise ApiError(409, "INVALID_STATE", f"Cannot start a {status} batch.")
-    max_cost = (batch.options or {}).get("max_cost_usd")
+    options = batch.options or {}
+    # Normalize options to dict if it's a Pydantic model
+    if hasattr(options, 'model_dump'):
+        options = options.model_dump()
+    elif hasattr(options, 'dict'):
+        options = options.dict()
+    max_cost = options.get("max_cost_usd")
+    budget_ceiling = options.get("budget_ceiling")
     estimated = float(batch.estimated_cost_usd or 0.0)
     if isinstance(max_cost, (int, float)) and estimated > float(max_cost):
         raise ApiError(422, "BATCH_BUDGET_EXCEEDED", "Estimated cost exceeds the batch budget.")
+    if isinstance(budget_ceiling, (int, float)) and estimated > float(budget_ceiling):
+        raise ApiError(422, "BATCH_BUDGET_CEILING_EXCEEDED", "Estimated cost exceeds batch budget ceiling.")
 
     batch.status = BatchStatus.running
     if batch.started_at is None:
@@ -491,7 +506,49 @@ async def start_batch(db: AsyncSession, user: User, batch_id: str) -> BatchDetai
         "batch.started",
         {"batch_id": batch_id, "total": int(batch.total or 0), "estimated_cost_usd": estimated},
     )
-    await _generate_all(db, user, batch_id)
+    # Handle scheduled batches
+    scheduled = False
+    if batch.options:
+        # Normalize options to dict if it's a Pydantic model
+        opts = batch.options
+        if hasattr(options, 'model_dump'):
+            opts = options.model_dump()
+        elif hasattr(options, 'dict'):
+            opts = options.dict()
+        scheduled = opts.get("scheduled", False)
+        if opts.get("consent_required", False):
+            has_consent = await has_consent(
+                db, str(user.id), "auto_apply", None
+            )
+            if not has_consent:
+                raise ApiError(
+                    409, "CONSENT_REQUIRED",
+                    "Auto-apply consent required for scheduled batches.",
+                )
+    
+    if scheduled:
+        # Mark as queued for recurring execution
+        await _publish(
+            str(user.id),
+            "batch.scheduled",
+            {"batch_id": batch_id, "status": "queued_for_recurrence"},
+        )
+    else:
+        await _generate_all(db, user, batch_id)
+    
+    # Auto-pause on repeated failures (if enabled)
+    if scheduled:
+        # Count failed items
+        failed_items = [item for item in batch.items if item.stage == ApplyStage.failed]
+        if len(failed_items) >= batch.total * 0.6:  # 60% failure threshold
+            batch.status = BatchStatus.paused
+            await db.commit()
+            await _publish(
+                str(user.id),
+                "batch.paused",
+                {"batch_id": batch_id, "reason": "auto-pause: high failure rate"},
+            )
+    
     return _detail_out(await _owned_batch(db, user, batch_id))
 
 

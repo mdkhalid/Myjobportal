@@ -17,6 +17,12 @@ class BatchOptions(BaseModel):
     limit: int | None = None
     max_cost_usd: float | None = None
     auto_create_accounts: bool = False
+    scheduled: bool = False
+    consent_required: bool = False
+    budget_ceiling: float | None = None
+    scheduled: bool = False
+    consent_required: bool = False
+    budget_ceiling: float | None = None
 
 
 class BatchCreateRequest(BaseModel):

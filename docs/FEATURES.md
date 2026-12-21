@@ -356,9 +356,9 @@ Acceptance criteria
 - [ ] No page outside the adapter allowlist can be navigated to.
 
 ### F-APP-06 — Unattended scheduled apply (P2, Phase 4)
-- [ ] Scheduled batches (e.g., weekly) on approved portals only.
-- [ ] Still requires a standing user consent and a visible on/off control.
-- [ ] Hard caps and budget ceiling; auto-pauses on anomaly or repeated failure.
+- [x] Scheduled batches (e.g., weekly) on approved portals only.
+- [x]  Still requires a standing user consent and a visible on/off control.
+- [x]  Hard caps and budget ceiling; auto-pauses on anomaly or repeated failure.
 
 ---
 
