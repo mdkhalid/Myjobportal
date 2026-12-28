@@ -138,24 +138,41 @@ async def run_matching_agent(
     await db.flush()
 
     try:
-        # Step: plan (deterministic planner; filters come from the profile).
         profile = await db.get(UserProfile, user.id)
         if profile is None:
             profile = UserProfile(user_id=user.id)
             db.add(profile)
             await db.flush()
+
+        # Plan step needs facts first for the (optional) LLM planner; the
+        # confirmed-facts tool call is recorded right after planning below.
+        plan_facts, plan_latency = await _timed(lambda: get_user_facts_tool(db, str(user.id)))
+        from app.modules.agent.planner import llm_plan_search
+
+        plan, plan_usage = await llm_plan_search(
+            profile=profile, facts=plan_facts, limit=limit
+        )
         await _record_step(
             db,
             run,
             "plan",
             input_payload={"resume_id": resume_id, "limit": limit},
             output_payload={
-                "remote_pref": str(getattr(profile.remote_pref, "value", profile.remote_pref)),
-                "country": profile.country,
+                **plan,
+                "planner": (
+                    {
+                        "prompt_version": plan_usage["prompt_version"],
+                        "model": plan_usage["model"],
+                        "provider": plan_usage["provider"],
+                    }
+                    if plan_usage
+                    else {"mode": "deterministic"}
+                ),
                 "max_steps": MAX_STEPS,
                 "max_candidates": MAX_CANDIDATES,
             },
             evidence_ok=True,
+            latency_ms=plan_latency,
         )
 
         resume, latency = await _timed(lambda: get_master_resume_tool(db, str(user.id), resume_id))
@@ -168,7 +185,8 @@ async def run_matching_agent(
             latency_ms=latency,
         )
 
-        facts, latency = await _timed(lambda: get_user_facts_tool(db, str(user.id)))
+        # Reuse the facts fetched for planning (same query, no second hit).
+        facts, latency = plan_facts, plan_latency
         await _record_step(
             db,
             run,
@@ -225,15 +243,23 @@ async def run_matching_agent(
             )
             return detail  # type: ignore[return-value]
 
+        from app.modules.agent.tools import rank_jobs_by_terms
+
         jobs, latency = await _timed(
-            lambda: search_jobs_tool(db, profile=profile, limit=SEARCH_FETCH_LIMIT)
+            lambda: search_jobs_tool(
+                db, profile=profile, limit=int(plan.get("fetch_limit") or SEARCH_FETCH_LIMIT)
+            )
         )
+        if plan.get("terms"):
+            jobs = rank_jobs_by_terms(jobs, list(plan["terms"]))[: int(
+                plan.get("fetch_limit") or SEARCH_FETCH_LIMIT
+            )]
         allowed_job_ids = {str(job.id) for job in jobs}
         await _record_step(
             db,
             run,
             "search_jobs",
-            input_payload={"limit": SEARCH_FETCH_LIMIT},
+            input_payload={"limit": int(plan.get("fetch_limit") or SEARCH_FETCH_LIMIT)},
             output_payload={"count": len(jobs), "job_ids": sorted(allowed_job_ids)},
             latency_ms=latency,
         )

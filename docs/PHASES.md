@@ -59,9 +59,9 @@ Last updated: 2026-12-28
 | 2 | LLM resume parsing (merge-under deterministic), resume/job embeddings, hybrid recall fusion | F-RES-02, F-MATCH-02 | ✅ done | `7a891f2` |
 | 3 | LLM agent rerank (bounded, evidence re-validated) + grounded summary rewrite | F-AGT-01, F-GEN-01 | ✅ done | `87703f1` |
 | 4 | Answer-bank vector reuse (vector-first ≥0.75, token fallback, HNSW index) | F-MEM-02 | ✅ done | `fe10ba9` |
-| 5 | Anthropic chat provider (Messages API, JSON extraction, per-provider models) | F-PLAT-04 | ✅ done | *(this slice)* |
-| 6 | LLM planner tool-choice in matching agent (bounded plan step) | F-AGT-01 | ⬜ next | — |
-| 7 | Golden-set parse-accuracy gate (≥90%) with a real key | F-RES-02, F-PLAT-04 | ⬜ blocked on key | — |
+| 5 | Anthropic chat provider (Messages API, JSON extraction, per-provider models) | F-PLAT-04 | ✅ done | `aaaad97` |
+| 6 | LLM planner in matching agent (bounded plan: terms/fetch/sort; hard filters stay profile-derived; audited `plan` step) | F-AGT-01 | ✅ done | *(this slice)* |
+| 7 | Golden-set parse-accuracy gate (≥90%) + provider-backed eval fixtures | F-RES-02, F-PLAT-04, F-PLAT-07 | ⬜ next (fixtures local; live run blocked on key) | — |
 | 8 | Live pilot submission (adapter ToS/legal review) | F-APP-05, F-PORT-01 | ⬜ blocked on review | — |
 | 9 | RLS FORCE / app-role deployment cutover | F-MEM-05 | ⬜ pending deploy | — |
 | 10 | External KMS/vault + production email provider wiring | F-PORT-06, F-NOTIF-03 | ⬜ pending vendors | — |

@@ -74,6 +74,31 @@ async def get_user_facts_tool(db: AsyncSession, user_id: str) -> list[UserFact]:
     return await get_confirmed_facts(db, user_id)
 
 
+def rank_jobs_by_terms(jobs: list[Job], terms: list[str]) -> list[Job]:
+    """Stable local pre-ranking by plan-term hits (title/description/tags).
+
+    Pure and bounded: jobs with more term hits sort first; ties keep the
+    incoming (recency) order. Used only to prioritize the fixed fetch
+    window — hard filters remain the SQL profile filters in search_jobs_tool.
+    """
+    if not terms:
+        return list(jobs)
+    needles = [term.strip().lower() for term in terms if term.strip()]
+
+    def hits(job: Job) -> int:
+        haystack = " ".join(
+            [
+                job.title or "",
+                job.description or "",
+                " ".join(str(tag) for tag in (job.tags or [])),
+                " ".join(str(skill) for skill in (job.skills or [])),
+            ]
+        ).lower()
+        return sum(1 for needle in needles if needle in haystack)
+
+    return sorted(jobs, key=lambda job: -hits(job))
+
+
 async def search_jobs_tool(
     db: AsyncSession, *, profile: UserProfile, limit: int = 200
 ) -> list[Job]:
