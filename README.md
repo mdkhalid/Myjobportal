@@ -318,10 +318,15 @@ pnpm build
   `mode=create`/portal readout (`account_creation`), saved-search alerts
   (`alerts`), opt-in adapters (`new_sources`), deterministic prompt variant
   (`prompt_variants`).
-- Next in Phase 2: batch `auto_create_accounts` option/preflight + live-view
-  verification handoff for new accounts, admin usage date/purpose filters,
-  per-adapter ToS/legal review (human gate for any live pilot — seeded
-  adapters stay unreviewed), hybrid/LLM recall, external KMS/vault provider
-  wiring, and the RLS app-role switch.
+- [x] LLM gateway, embeddings & hybrid recall (2026-12-28, migrations
+  `phase5_001`/`phase5_002`): provider-agnostic gateway (OpenAI + Anthropic
+  chat, OpenAI embeddings), LLM resume parsing merged under the deterministic
+  parse, resume/job/answer embeddings with pgvector hybrid recall + vector
+  answer reuse, bounded LLM planner + rerank in the matching agent,
+  headline/summary-only LLM rewrite (fail-closed validator unchanged),
+  golden-set parse eval harness, and RLS FORCE cutover groundwork
+  (`docs/RLS_CUTOVER.md`). See the living tracker in
+  [`docs/PHASES.md`](./docs/PHASES.md#development-tracker-living--updated-per-slice)
+  for what remains (live pilot ToS review, keys/vendors, Phase 5).
 
 See [`docs/PHASES.md`](./docs/PHASES.md) for the phased plan.

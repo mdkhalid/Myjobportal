@@ -63,7 +63,7 @@ Last updated: 2026-12-28
 | 6 | LLM planner in matching agent (bounded plan: terms/fetch/sort; hard filters stay profile-derived; audited `plan` step) | F-AGT-01 | ✅ done | `6a6d5ee` |
 | 7 | Golden-set parse-accuracy eval harness (3 fixtures; deterministic baseline overall 0.905, skills 0.33 — honest report, `--strict` gate mode) | F-RES-02, F-PLAT-04 | ✅ harness done (live ≥90% LLM run blocked on key) | `17fe2d4` |
 | 8 | Live pilot submission (adapter ToS/legal review) | F-APP-05, F-PORT-01 | ⬜ blocked on review | — |
-| 9 | RLS FORCE / app-role cutover groundwork (`phase5_002` LOGIN+FORCE, `DATABASE_URL_APP`/`RLS_FORCE`, runbook) | F-MEM-05 | ✅ groundwork done (deploy flip pending ops) | *(this slice)* |
+| 9 | RLS FORCE / app-role cutover groundwork (`phase5_002` LOGIN+FORCE, `DATABASE_URL_APP`/`RLS_FORCE`, runbook) | F-MEM-05 | ✅ groundwork done (deploy flip pending ops) | `dd8791b` |
 | 10 | External KMS/vault + production email provider wiring | F-PORT-06, F-NOTIF-03 | ⬜ pending vendors | — |
 | 11 | Billing UI + real payment provider | Phase 4 tail | ⬜ pending provider | — |
 | 12 | Phase 5 intelligence (career agent, interview prep, salary insights) | Phase 5 | ⬜ not started | — |
