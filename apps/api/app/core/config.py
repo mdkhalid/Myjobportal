@@ -101,6 +101,8 @@ class Settings(BaseSettings):
     anthropic_base_url: str = "https://api.anthropic.com/v1"
     llm_chat_model: str = "gpt-4o-mini"
     llm_strong_model: str = "gpt-4o-mini"
+    anthropic_chat_model: str = "claude-haiku-4-5"
+    anthropic_strong_model: str = "claude-sonnet-4-5"
     llm_timeout_seconds: float = 30.0
     feature_llm_parse: bool = True
     feature_llm_rerank: bool = True

@@ -12,7 +12,7 @@ import logging
 from typing import Any
 
 from app.core.config import get_settings
-from app.integrations.llm import LLMUnavailableError, chat_provider, llm_enabled
+from app.integrations.llm import LLMUnavailableError, chat_model_for, chat_provider, llm_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ async def llm_rerank(
         result = await provider.chat_json(
             system=_SYSTEM,
             user="Rank these candidates:\n" + _candidate_lines(candidates),
-            model=settings.llm_chat_model,
+            model=chat_model_for(provider.name),
             temperature=0.0,
         )
         payload = result.json()
