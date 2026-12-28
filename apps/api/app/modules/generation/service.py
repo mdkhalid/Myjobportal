@@ -140,6 +140,24 @@ async def request_generation(
             "skills": skills_list,
         }
 
+    # Optional LLM prose rewrite (headline/summary only); the factuality
+    # validator below still gates the final output fail-closed.
+    if parsed_type == GenType.tailored_resume:
+        from app.modules.generation.llm_tailor import (
+            TAILOR_PROMPT_VERSION,
+            llm_rewrite_summary,
+        )
+
+        output, llm_result = await llm_rewrite_summary(
+            master, output, job_title=job.title, job_description=job.description
+        )
+        if llm_result is not None:
+            generation.prompt_version = f"{prompt_version}+{TAILOR_PROMPT_VERSION}"
+            generation.model = llm_result.model
+            generation.provider = llm_result.provider
+            generation.tokens_in = llm_result.tokens_in
+            generation.tokens_out = llm_result.tokens_out
+
     validation = validate_tailored(master, output, job_title=job.title)
     generation.validation = validation
     if not validation.get("passed"):

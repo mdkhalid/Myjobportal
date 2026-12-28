@@ -261,6 +261,28 @@ async def run_matching_agent(
             latency_ms=latency,
         )
 
+        # Optional LLM rerank (bounded, re-validated below; deterministic
+        # order preserved on any failure).
+        from app.modules.agent.rerank import llm_rerank
+
+        start = time.perf_counter()
+        evaluations, rerank_usage = await llm_rerank(evaluations)
+        if rerank_usage is not None:
+            evaluations = evaluations[:limit]
+            await _record_step(
+                db,
+                run,
+                "llm_rerank",
+                input_payload={"job_ids": [item["job_id"] for item in evaluations]},
+                output_payload={
+                    "ranked": rerank_usage["ranked"],
+                    "model": rerank_usage["model"],
+                    "prompt_version": rerank_usage["prompt_version"],
+                },
+                latency_ms=int((time.perf_counter() - start) * 1000),
+            )
+            run.model = f"{run.model}+{rerank_usage['model']}"
+
         # Evidence verification; invalid evaluations fall back deterministically.
         confirmed_ids = {str(fact.id) for fact in facts}
         jobs_by_id = {str(job.id): job for job in jobs}
