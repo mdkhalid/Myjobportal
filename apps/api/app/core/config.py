@@ -90,6 +90,28 @@ class Settings(BaseSettings):
     # Billing webhook receiver (Phase 4): empty = fail closed (503).
     billing_webhook_secret: str = ""
 
+    # LLM gateway + embeddings (provider-agnostic; LLD §10). Empty keys keep
+    # every LLM path off and the deterministic fallbacks in charge;
+    # FEATURE_LLM_* are explicit kill switches over the keys-set default.
+    llm_primary: str = "openai"
+    llm_fallback: str = "anthropic"
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    anthropic_base_url: str = "https://api.anthropic.com/v1"
+    llm_chat_model: str = "gpt-4o-mini"
+    llm_strong_model: str = "gpt-4o-mini"
+    llm_timeout_seconds: float = 30.0
+    feature_llm_parse: bool = True
+    feature_llm_rerank: bool = True
+    feature_llm_agent: bool = True
+    embedding_provider: str = "openai"
+    embedding_model: str = "text-embedding-3-small"
+    embedding_dim: int = 1536
+    feature_embeddings: bool = True
+    hybrid_recall_limit: int = 200
+    hybrid_vector_weight: float = 0.35
+
 
 @lru_cache
 def get_settings() -> Settings:
