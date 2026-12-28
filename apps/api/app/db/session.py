@@ -36,11 +36,33 @@ def _create_engine(dsn: str, *, external_pool: bool) -> AsyncEngine:
     return create_async_engine(_async_dsn(dsn), **options)
 
 
+def write_dsn() -> str:
+    """Resolve the write DSN: PgBouncer > app-role DSN > owner DSN.
+
+    ``database_url_app`` (F-MEM-05 cutover) connects as the non-owner
+    ``myjobportal_app`` role so RLS policies enforce. Pure given settings;
+    exercised by tests without opening connections.
+    """
+    if _settings.pgbouncer_dsn:
+        return _settings.pgbouncer_dsn
+    if _settings.database_url_app:
+        return _settings.database_url_app
+    return _settings.database_url
+
+
+def read_dsn() -> str:
+    """Resolve the read DSN: replica > app-role DSN > write DSN."""
+    if _settings.database_url_read:
+        return _settings.database_url_read
+    return write_dsn()
+
+
 _pgbouncer_enabled = bool(_settings.pgbouncer_dsn)
 
-# Write engine: PgBouncer DSN wins when configured, otherwise the direct URL.
+# Write engine: PgBouncer DSN wins when configured, otherwise the app-role
+# DSN (cutover) or the owner DSN.
 engine = _create_engine(
-    _settings.pgbouncer_dsn or _settings.database_url,
+    write_dsn(),
     external_pool=_pgbouncer_enabled,
 )
 

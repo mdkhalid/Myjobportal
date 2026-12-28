@@ -90,6 +90,13 @@ class Settings(BaseSettings):
     # Billing webhook receiver (Phase 4): empty = fail closed (503).
     billing_webhook_secret: str = ""
 
+    # RLS app-role cutover (F-MEM-05): when DATABASE_URL_APP is set the API
+    # connects as the non-owner myjobportal_app role. RLS_FORCE must match
+    # the FORCE ROW LEVEL SECURITY state applied by migration phase5_002;
+    # enabling the DSN without FORCE is safe (policies still apply).
+    database_url_app: str | None = None
+    rls_force: bool = False
+
     # LLM gateway + embeddings (provider-agnostic; LLD §10). Empty keys keep
     # every LLM path off and the deterministic fallbacks in charge;
     # FEATURE_LLM_* are explicit kill switches over the keys-set default.
