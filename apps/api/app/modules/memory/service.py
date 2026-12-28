@@ -702,6 +702,24 @@ async def get_provenance(
 
 ANSWER_TYPES = {"text", "choice", "boolean", "number", "file"}
 REUSE_SIMILARITY_THRESHOLD = 0.6
+VECTOR_REUSE_THRESHOLD = 0.75
+
+
+async def _embed_question(text: str) -> list[float] | None:
+    """Best-effort question embedding; None keeps token-similarity paths."""
+    from app.integrations.vector.embeddings import embed_or_none
+
+    return await embed_or_none(text)
+
+
+def _vector_candidate_scores(
+    rows: list[ApplicationAnswer], similarities: dict[str, float]
+) -> list[tuple[float, ApplicationAnswer]]:
+    return [
+        (similarities[str(row.id)], row)
+        for row in rows
+        if str(row.id) in similarities
+    ]
 
 
 def normalize_question(text: str) -> str:
@@ -775,8 +793,10 @@ async def create_answer(
             ApplicationAnswer.question_key == question_key,
         )
     )
+    embedding = await _embed_question(question_text)
     if existing is not None:
         existing.question_text = question_text
+        existing.embedding = embedding
         existing.answer = answer
         existing.answer_type = answer_type
         existing.source = parsed_source
@@ -804,6 +824,7 @@ async def create_answer(
         answer_type=answer_type,
         source=parsed_source,
         consent_to_reuse=consent_to_reuse,
+        embedding=embedding,
     )
     db.add(created)
     await db.flush()
@@ -917,7 +938,12 @@ async def forget_answer(db: AsyncSession, user: User, answer_id: str) -> None:
 async def get_reusable_answer(
     db: AsyncSession, user_id: str, question_text: str
 ) -> ApplicationAnswer | None:
-    """Only confirmed, consented answers are reusable. Flushes, never commits."""
+    """Only confirmed, consented answers are reusable. Flushes, never commits.
+
+    Precedence: exact canonical key → vector similarity (embeddings enabled
+    and a stored vector within VECTOR_REUSE_THRESHOLD) → token similarity
+    (REUSE_SIMILARITY_THRESHOLD). Vector search is user-scoped in SQL.
+    """
     rows = list(
         (
             await db.scalars(
@@ -931,7 +957,31 @@ async def get_reusable_answer(
     )
     key = question_key_for(question_text)
     exact = next((row for row in rows if row.question_key == key), None)
+    by_id = {str(row.id): row for row in rows}
     best = exact
+    if best is None:
+        embedding = await _embed_question(question_text)
+        if embedding is not None:
+            try:
+                from app.integrations.vector import get_vector_store
+
+                hits = await get_vector_store(db).similar_answers(
+                    user_id=user_id, embedding=embedding, limit=20
+                )
+            except Exception:
+                hits = []
+            similarities = {
+                str(hit["answer_id"]): float(hit["similarity"])
+                for hit in hits
+                if str(hit["answer_id"]) in by_id
+            }
+            scored = [
+                pair
+                for pair in _vector_candidate_scores(rows, similarities)
+                if pair[0] >= VECTOR_REUSE_THRESHOLD
+            ]
+            if scored:
+                best = max(scored, key=lambda pair: pair[0])[1]
     if best is None:
         scored = [
             (question_similarity(question_text, row.question_text), row) for row in rows
