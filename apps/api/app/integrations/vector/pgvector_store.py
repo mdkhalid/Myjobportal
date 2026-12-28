@@ -44,9 +44,7 @@ class PgVectorStore(VectorStore):
                 {"vec": _literal(embedding), "limit": max(1, min(limit, 500))},
             )
         ).all()
-        return [
-            {"job_id": str(row.job_id), "similarity": float(row.similarity)} for row in rows
-        ]
+        return [{"job_id": str(row.job_id), "similarity": float(row.similarity)} for row in rows]
 
     async def similar_answers(
         self, *, user_id: str, embedding: Sequence[float], limit: int = 20
@@ -76,8 +74,7 @@ class PgVectorStore(VectorStore):
             )
         ).all()
         return [
-            {"answer_id": str(row.answer_id), "similarity": float(row.similarity)}
-            for row in rows
+            {"answer_id": str(row.answer_id), "similarity": float(row.similarity)} for row in rows
         ]
 
 

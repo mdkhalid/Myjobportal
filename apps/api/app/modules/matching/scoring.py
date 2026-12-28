@@ -140,6 +140,8 @@ def score_job(
     job: Job,
     preferences: dict[str, Any] | None = None,
     company_name: str | None = None,
+    vector_similarity: float | None = None,
+    vector_weight: float = 0.0,
 ) -> dict[str, Any]:
     user_skills = _profile_skills(profile, parsed)
     job_skills = _job_skills(job)
@@ -170,6 +172,17 @@ def score_job(
     )
     composite = max(0.0, min(100.0, composite + preference_points))
 
+    # Hybrid vector fusion (only when both the job and resume have vectors;
+    # callers pass similarity=None otherwise): convex blend toward the
+    # vector-derived score, annotated in the rationale.
+    vector_points: float | None = None
+    if vector_similarity is not None and vector_weight > 0:
+        weight = max(0.0, min(1.0, float(vector_weight)))
+        vector_score = max(0.0, min(1.0, float(vector_similarity))) * 100.0
+        blended = (1.0 - weight) * composite + weight * vector_score
+        vector_points = round(blended - composite, 2)
+        composite = max(0.0, min(100.0, blended))
+
     strengths: list[str] = []
     matched = sorted(user_skills & job_skills)
     if matched:
@@ -181,6 +194,10 @@ def score_job(
     if preference_points >= 5:
         strengths.append(
             f"Learned preferences add {preference_points:+.1f} pts to this score."
+        )
+    if vector_points is not None and vector_points >= 5:
+        strengths.append(
+            f"Semantic (vector) similarity adds {vector_points:+.1f} pts to this score."
         )
 
     concerns: list[str] = []
@@ -200,6 +217,8 @@ def score_job(
         summary += f" Gaps: {', '.join(missing[:3])}."
     if preference_reasons:
         summary += f" Learned preferences adjusted fit by {preference_points:+.1f} pts."
+    if vector_points is not None and vector_points != 0:
+        summary += f" Hybrid semantic recall adjusted fit by {vector_points:+.1f} pts."
 
     def _evidence(term: str, field: str, text: str) -> dict[str, Any]:
         idx = text.lower().find(term.lower())
@@ -231,6 +250,8 @@ def score_job(
         ],
         "learned_preferences": preference_reasons,
         "preference_adjustment": preference_points,
+        "vector_similarity": vector_similarity,
+        "vector_adjustment": vector_points,
     }
 
     return {
@@ -245,5 +266,7 @@ def score_job(
         "missing_skills": missing,
         "preference_adjustment": preference_points,
         "preference_reasons": preference_reasons,
+        "vector_similarity": vector_similarity,
+        "vector_adjustment": vector_points,
         "rationale": rationale,
     }

@@ -142,6 +142,28 @@ async def upsert_jobs(db: AsyncSession, source_name: str, dtos: list[JobDTO]) ->
             updated += 1
         await db.flush()
 
+    # Embeddings (best-effort batch): jobs missing vectors are embedded in
+    # one provider call; failures leave NULL and hybrid recall skips them.
+    from app.integrations.llm import embeddings_enabled
+    from app.integrations.vector.embeddings import embed_texts, job_text
+
+    if embeddings_enabled():
+        pending = list(
+            (
+                await db.scalars(
+                    select(Job).where(Job.embedding.is_(None), Job.status == JobStatus.active)
+                )
+            ).all()
+        )
+        texts = [job_text(job.title, job.description) for job in pending]
+        try:
+            vectors = await embed_texts(texts)
+            for job, vector in zip(pending, vectors, strict=True):
+                job.embedding = vector
+            await db.flush()
+        except Exception:
+            await db.rollback()
+
     source.last_synced_at = datetime.now(timezone.utc)
     source.last_error = None
     await db.commit()
@@ -157,9 +179,7 @@ def _config_limit(config: dict[str, Any], key: str) -> int:
     return value if low <= value <= high else high
 
 
-async def _collect_dtos(
-    adapter: JobSourceAdapter, config: dict[str, Any]
-) -> list[JobDTO]:
+async def _collect_dtos(adapter: JobSourceAdapter, config: dict[str, Any]) -> list[JobDTO]:
     """Apply per-source item caps, throttles and fetch timeouts while reading."""
     max_items = _config_limit(config, "max_items_per_sync")
     timeout_seconds = _config_limit(config, "request_timeout_seconds")
@@ -170,9 +190,7 @@ async def _collect_dtos(
     iterator = adapter.fetch().__aiter__()
     while len(dtos) < max_items:
         try:
-            dto = await asyncio.wait_for(
-                iterator.__anext__(), timeout=timeout_seconds
-            )
+            dto = await asyncio.wait_for(iterator.__anext__(), timeout=timeout_seconds)
         except StopAsyncIteration:
             break
         dtos.append(dto)
@@ -185,9 +203,7 @@ async def ingest_source(
     db: AsyncSession, source_name: str, adapter: JobSourceAdapter | None = None
 ) -> dict[str, int]:
     adapter = adapter or get_adapter(source_name)
-    if adapter.requires_new_sources_flag and not await get_environment_flag(
-        db, "new_sources"
-    ):
+    if adapter.requires_new_sources_flag and not await get_environment_flag(db, "new_sources"):
         raise ApiError(
             409,
             "NEW_SOURCES_DISABLED",

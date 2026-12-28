@@ -102,13 +102,26 @@ async def parse_resume_id(db: AsyncSession, resume_id: str) -> Resume:
         text = extract_text(data, resume.file_mime)
         if not text.strip():
             raise ValueError("No text could be extracted from the resume.")
-        parsed = parse_resume_text(text)
+        deterministic = parse_resume_text(text)
+        from app.modules.resumes.llm_parser import llm_parse_resume
+
+        parsed, _llm_result = await llm_parse_resume(text, deterministic)
     except Exception as exc:
         resume.parse_status = ParseStatus.failed
         await db.commit()
         raise ApiError(502, "TASK_FAILED", f"Could not parse resume: {exc}") from exc
 
+    # Embeddings (best-effort): failure leaves embedding NULL and matching
+    # simply skips hybrid recall for this resume.
+    from app.integrations.llm import embeddings_enabled
+    from app.integrations.vector.embeddings import embed_resume_text
+
     resume.parsed_json = parsed
+    if embeddings_enabled():
+        try:
+            resume.embedding = await embed_resume_text(parsed)
+        except Exception:
+            resume.embedding = None
     resume.parse_status = ParseStatus.parsed
 
     # Verified-fact store (Phase 2): parsed facts start unconfirmed; the

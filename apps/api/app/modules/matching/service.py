@@ -91,7 +91,8 @@ async def _latest_master_resume(db: AsyncSession, user_id: str, resume_id: str |
 
 
 async def _find_active_matching_task(
-    db: AsyncSession, user_id: str,
+    db: AsyncSession,
+    user_id: str,
 ) -> TaskRun | None:
     """Find a running or queued matching task for a user.
 
@@ -135,6 +136,29 @@ async def run_matching(
     parsed = resume.parsed_json if isinstance(resume.parsed_json, dict) else None
     resume_text = resume_text_for_matching(parsed)
 
+    from app.core.config import get_settings
+    from app.integrations.llm import embeddings_enabled
+    from app.integrations.vector import get_vector_store
+    from app.integrations.vector.embeddings import embed_or_none
+
+    settings = get_settings()
+    vector_by_job: dict[str, float] = {}
+    if embeddings_enabled():
+        resume_embedding = resume.embedding
+        if resume_embedding is None:
+            resume_embedding = await embed_or_none(resume_text)
+            if resume_embedding is not None:
+                resume.embedding = resume_embedding
+                await db.flush()
+        if resume_embedding is not None:
+            try:
+                found = await get_vector_store(db).similar_jobs(
+                    embedding=resume_embedding, limit=settings.hybrid_recall_limit
+                )
+                vector_by_job = {str(row["job_id"]): float(row["similarity"]) for row in found}
+            except Exception:
+                vector_by_job = {}
+
     jobs = (
         await db.scalars(
             select(Job)
@@ -144,6 +168,19 @@ async def run_matching(
             .limit(200)
         )
     ).all()
+    if vector_by_job:
+        missing_ids = [
+            job_id for job_id in vector_by_job if job_id not in {str(j.id) for j in jobs}
+        ]
+        if missing_ids:
+            extra = (
+                await db.scalars(
+                    select(Job)
+                    .where(Job.id.in_(missing_ids), Job.status == JobStatus.active)
+                    .options(selectinload(Job.company))
+                )
+            ).all()
+            jobs = [*jobs, *extra]
 
     learned = await get_learned_weights(db, str(user.id))
     scored: list[tuple[float, Job, dict[str, Any]]] = []
@@ -155,6 +192,8 @@ async def run_matching(
             job=job,
             preferences=learned or None,
             company_name=job.company.name if job.company else None,
+            vector_similarity=vector_by_job.get(str(job.id)),
+            vector_weight=settings.hybrid_vector_weight if vector_by_job else 0.0,
         )
         scored.append((float(result["score"]), job, result))
 
