@@ -19,6 +19,7 @@ from app.modules.batches.router import router as batches_router
 from app.modules.billing.router import admin_router as billing_admin_router
 from app.modules.billing.router import router as billing_router
 from app.modules.billing.router import webhook_router as billing_webhook_router
+from app.modules.career.router import router as career_router
 from app.modules.generation.router import router as generation_router
 from app.modules.ingestion.router import router as ingestion_router
 from app.modules.jobs.router import router as jobs_router
@@ -130,6 +131,7 @@ def create_app() -> FastAPI:
     app.include_router(usage_router, prefix="/api/v1")
     app.include_router(usage_admin_router, prefix="/api/v1")
     app.include_router(admin_router, prefix="/api/v1")
+    app.include_router(career_router, prefix="/api/v1")
     return app
 
 

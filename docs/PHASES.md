@@ -51,7 +51,7 @@ All Phase 4 exit-gate items delivered:
 
 ## Development tracker (living — updated per slice)
 
-Last updated: 2026-12-28
+Last updated: 2026-12-29
 
 | # | Item | Feature | Status | Commit |
 |---|---|---|---|---|
@@ -66,6 +66,9 @@ Last updated: 2026-12-28
 | 9 | RLS FORCE / app-role cutover groundwork (`phase5_002` LOGIN+FORCE, `DATABASE_URL_APP`/`RLS_FORCE`, runbook) | F-MEM-05 | ✅ groundwork done (deploy flip pending ops) | `dd8791b` |
 | 10 | External KMS/vault + production email provider wiring | F-PORT-06, F-NOTIF-03 | ⬜ pending vendors | — |
 | 11 | Billing UI + real payment provider | Phase 4 tail | ⬜ pending provider | — |
-| 12 | Phase 5 intelligence (career agent, interview prep, salary insights) | Phase 5 | ⬜ not started | — |
+| 12 | Phase 5 intelligence — skill roadmap (`GET /career/skill-roadmap`: gap aggregation → prioritized plan, optional LLM action enrichment) | Phase 5 | ✅ slice 1 done (DB check pending Docker) | *(this slice)* |
+| 13 | Phase 5 — salary insights (aggregated ranges with provenance/sample size) | Phase 5 | ⬜ next | — |
+| 14 | Phase 5 — interview prep (role question sets grounded in confirmed facts) | Phase 5 | ⬜ pending | — |
+| 15 | Phase 5 — career agent (multi-step plan/weekly strategy, bounded+capped) | Phase 5 | ⬜ pending | — |
 
 **How to resume:** pick the first ⬜ item whose blocker is clear; update this table (status + commit) in the same commit as the slice.
