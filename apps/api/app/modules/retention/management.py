@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import delete
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import BatchItem, Generation, Match, TaskRun
@@ -62,9 +63,10 @@ async def _purge_table(
 
     result = await db.execute(delete(table_model).where(table_model.created_at < cutoff))
     await db.commit()
+    assert isinstance(result, CursorResult)
     return {
         "table": table_name,
-        "deleted": result.rowcount,
+        "deleted": result.rowcount or 0,
         "cutoff_at": cutoff.isoformat(),
         "ttl_months": ttl_months,
     }
@@ -150,9 +152,7 @@ def _build_parser() -> argparse.ArgumentParser:
     purge_all_parser.set_defaults()
 
     for name, (_table, default_days) in ARCHIVE_COMMANDS.items():
-        subparser = subparsers.add_parser(
-            name, help=f"Archive old {name.removeprefix('archive_')}"
-        )
+        subparser = subparsers.add_parser(name, help=f"Archive old {name.removeprefix('archive_')}")
         _add_archive_args(subparser, default_days)
 
     archive_all_parser = subparsers.add_parser(

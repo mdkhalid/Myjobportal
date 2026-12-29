@@ -169,6 +169,7 @@ class TaskStatus(str, enum.Enum):
     succeeded = "succeeded"
     failed = "failed"
     dead = "dead"
+    cancelled = "cancelled"
 
 
 class User(Base):
@@ -1317,9 +1318,7 @@ class FeatureFlag(Base):
     """
 
     __tablename__ = "feature_flags"
-    __table_args__ = (
-        UniqueConstraint("environment", "key", name="uq_feature_flags_env_key"),
-    )
+    __table_args__ = (UniqueConstraint("environment", "key", name="uq_feature_flags_env_key"),)
 
     id: Mapped[str] = mapped_column(
         UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
@@ -1479,9 +1478,7 @@ class BillingWebhookEvent(Base):
         UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
     )
     event: Mapped[str] = mapped_column(String(64), nullable=False)
-    external_id: Mapped[str | None] = mapped_column(
-        String(128), nullable=True, unique=True
-    )
+    external_id: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
     data: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="processed")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)

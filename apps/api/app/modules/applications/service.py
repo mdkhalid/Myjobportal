@@ -285,9 +285,7 @@ async def kill_application(
     current = app.status if isinstance(app.status, AppStatus) else AppStatus(str(app.status))
     if current != AppStatus.killed:
         if AppStatus.killed not in ALLOWED_TRANSITIONS.get(current, set()):
-            raise ApiError(
-                409, "INVALID_STATE", f"Cannot move from {current.value} to killed."
-            )
+            raise ApiError(409, "INVALID_STATE", f"Cannot move from {current.value} to killed.")
         killed_at = datetime.now(timezone.utc)
         db.add(
             ApplicationEvent(
@@ -367,6 +365,9 @@ async def schedule_followup(
         .where(Application.status == AppStatus.submitted)
         .where(Application.applied_at >= month_start)
     )
+
+    app_count = int(app_count or 0)
+    cost_count = int(cost_count or 0)
 
     exceed_limit = app_count + 1 > app_limit if app_limit > 0 else False
     # $1 per app until a paid generation/browser provider reports real cost.

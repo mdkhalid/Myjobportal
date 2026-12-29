@@ -16,7 +16,8 @@ import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -159,7 +160,7 @@ ARCHIVE_TABLES: dict[str, ArchiveTable] = {
 }
 
 
-def _insert_sql(table: ArchiveTable):
+def _insert_sql(table: ArchiveTable) -> TextClause:
     columns = ", ".join((*table.columns, "archived_at", "retain_until"))
     values = ", ".join((*table.select, "now()", ":retain_until"))
     return text(
@@ -170,7 +171,7 @@ def _insert_sql(table: ArchiveTable):
     )
 
 
-def _delete_sql(table: ArchiveTable):
+def _delete_sql(table: ArchiveTable) -> TextClause:
     return text(
         f"DELETE FROM {table.name} AS live "
         "WHERE live.created_at < :cutoff "
@@ -229,10 +230,12 @@ async def archive_table(
         inserted = await db.execute(
             _insert_sql(table), {"cutoff": cutoff, "retain_until": retain_until}
         )
+        assert isinstance(inserted, CursorResult)
         deleted = 0
         if delete_live:
             removed = await db.execute(_delete_sql(table), {"cutoff": cutoff})
-            deleted = removed.rowcount
+            assert isinstance(removed, CursorResult)
+            deleted = removed.rowcount or 0
 
         await db.execute(
             text(
@@ -286,9 +289,8 @@ async def purge_archive(db: AsyncSession) -> dict[str, int]:
     """Delete archived rows whose retention deadline has passed."""
     results: dict[str, int] = {}
     for name in ARCHIVE_TABLES:
-        result = await db.execute(
-            text(f"DELETE FROM archive.{name} WHERE retain_until < now()")
-        )
-        results[name] = result.rowcount
+        result = await db.execute(text(f"DELETE FROM archive.{name} WHERE retain_until < now()"))
+        assert isinstance(result, CursorResult)
+        results[name] = result.rowcount or 0
     await db.commit()
     return results

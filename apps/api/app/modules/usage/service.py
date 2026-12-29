@@ -193,9 +193,7 @@ async def get_user_quotas(db: AsyncSession, user: User) -> dict[str, QuotaMetric
         )
     )
     batches_today = await db.scalar(
-        select(func.count(Batch.id)).where(
-            Batch.user_id == uid, Batch.created_at >= day_start
-        )
+        select(func.count(Batch.id)).where(Batch.user_id == uid, Batch.created_at >= day_start)
     )
     return _quota_metrics(
         limits=limits,
@@ -253,9 +251,7 @@ async def _period_totals(db: AsyncSession, user_id: str | None, start: datetime)
 
 
 def _buckets(now: datetime, days: int = 14) -> tuple[datetime, list[UsagePoint], dict[str, int]]:
-    start = (now - timedelta(days=days - 1)).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    )
+    start = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
     points: list[UsagePoint] = []
     index: dict[str, int] = {}
     for i in range(days):
@@ -328,9 +324,7 @@ async def get_user_usage(db: AsyncSession, user: User) -> UsageMeOut:
     limits = await resolve_limits(db, uid)
 
     batches_today = await db.scalar(
-        select(func.count(Batch.id)).where(
-            Batch.user_id == uid, Batch.created_at >= day_start
-        )
+        select(func.count(Batch.id)).where(Batch.user_id == uid, Batch.created_at >= day_start)
     )
 
     quotas = _quota_metrics(
@@ -500,9 +494,7 @@ async def _list_overrides(db: AsyncSession) -> list[QuotaOverrideOut]:
         QuotaOverrideOut(
             user_id=str(row.user_id),
             email=email,
-            overrides={
-                str(k): cast("int | None", v) for k, v in dict(row.overrides or {}).items()
-            },
+            overrides={str(k): cast("int | None", v) for k, v in dict(row.overrides or {}).items()},
             updated_by=str(row.updated_by) if row.updated_by else None,
             updated_at=_iso(row.updated_at),
         )
@@ -511,7 +503,8 @@ async def _list_overrides(db: AsyncSession) -> list[QuotaOverrideOut]:
 
 
 async def get_admin_usage(
-    db: AsyncSession, admin: User,
+    db: AsyncSession,
+    admin: User,
     *,
     date_from: str | None = None,
     date_to: str | None = None,
@@ -535,14 +528,9 @@ async def get_admin_usage(
                 raise ApiError(422, "VALIDATION_ERROR", "Invalid ISO date format for `date_to`.")
             if to_date < from_date:
                 raise ApiError(422, "VALIDATION_ERROR", "`date_to` must be >= `date_from`.")
-            window_start = from_date
-            window_end = to_date
-        else:
-            window_start = from_date
-            window_end = None
+        window_start = from_date
     else:
         window_start = month_start
-        window_end = None
 
     # ------------------------------------------------------------------
     # Totals under the date window
@@ -552,12 +540,8 @@ async def get_admin_usage(
     # ------------------------------------------------------------------
     # Daily map under the date window
     # ------------------------------------------------------------------
-    if window_end:
-        # truncate to `to` inclusive (date_trunc already floors to day start)
-        effective_start = window_start if window_start else month_start
-        # ensure we don't go past `to`; _buckets already builds 14-day window from now,
-        # so we just filter the daily map afterwards.
-        pass
+    # Daily points are built from `now` and clipped to the requested window
+    # below; window_end needs no further truncation here.
 
     series_start, points, index = _buckets(now)
     gen_map = await _daily_map(db, Generation, Generation.cost_usd, None, series_start)
@@ -579,15 +563,15 @@ async def get_admin_usage(
     # ------------------------------------------------------------------
     # Group-by breakdown
     # ------------------------------------------------------------------
+    by_model: list[UsageModelBreakdown] = []
+    by_purpose: list[UsagePurposeBreakdown] = []
+    top_users: list[TopUserUsage] = []
     if group_by == "model":
-        breakdown = await _by_model(db, window_start if window_start else month_start)
+        by_model = await _by_model(db, window_start if window_start else month_start)
     elif group_by == "purpose":
-        breakdown = await _by_purpose(db, window_start if window_start else month_start)
+        by_purpose = await _by_purpose(db, window_start if window_start else month_start)
     elif group_by == "user":
-        breakdown = await _top_users(db, window_start if window_start else month_start)
-    else:
-        breakdown: list[Any] = []
-        breakdown = []  # no group_by → return empty (callers currently expect lists)
+        top_users = await _top_users(db, window_start if window_start else month_start)
 
     # ------------------------------------------------------------------
     # Budget: spent within the window (for display; quotas are monthly)
@@ -613,20 +597,24 @@ async def get_admin_usage(
             period_end = now
         else:
             period_start = month_start
-            period_end = datetime.fromisoformat(date_to)
+            period_end = datetime.fromisoformat(date_to or now.isoformat())
         period_label = f"{period_start.strftime('%Y-%m-%d')} – {period_end.strftime('%Y-%m-%d')}"
     else:
         period_label = now.strftime("%Y-%m")
 
     return AdminUsageOut(
-        period={"month": period_label, "start": _iso(window_start if window_start else month_start), "reset_at": _iso(month_reset)},
+        period={
+            "month": period_label,
+            "start": _iso(window_start if window_start else month_start),
+            "reset_at": _iso(month_reset),
+        },
         users=int(users_total or 0),
         totals=totals,
         budget=budget,
-        by_model=breakdown if group_by == "model" else [],
-        by_purpose=breakdown if group_by == "purpose" else [],
+        by_model=by_model,
+        by_purpose=by_purpose,
         daily=points,
-        top_users=breakdown if group_by == "user" else [],
+        top_users=top_users,
         overrides=await _list_overrides(db),
         notes=[*USER_NOTES, ADMIN_NOTE],
     )
@@ -705,9 +693,7 @@ async def upsert_override(
     return QuotaOverrideOut(
         user_id=str(target.id),
         email=target.email,
-        overrides={
-            str(k): cast("int | None", v) for k, v in dict(row.overrides or {}).items()
-        },
+        overrides={str(k): cast("int | None", v) for k, v in dict(row.overrides or {}).items()},
         updated_by=str(row.updated_by) if row.updated_by else None,
         updated_at=_iso(row.updated_at),
     )

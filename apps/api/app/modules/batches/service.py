@@ -104,9 +104,9 @@ def _item_out(item: BatchItem) -> BatchItemOut:
 def _batch_out(batch: Batch) -> BatchOut:
     options = batch.options or {}
     # Normalize options to dict if it's a Pydantic model
-    if hasattr(options, 'model_dump'):
+    if hasattr(options, "model_dump"):
         options = options.model_dump()
-    elif hasattr(options, 'dict'):
+    elif hasattr(options, "dict"):
         options = options.dict()
     return BatchOut(
         id=str(batch.id),
@@ -205,32 +205,27 @@ def _candidate(job: Job | None, match: Match | None, applied: set[str]) -> dict[
 async def _portal_preflight(
     db: AsyncSession, user: User, jobs: list[Job]
 ) -> tuple[list[str], list[str]]:
-    domains = sorted(
-        {domain for job in jobs if (domain := normalize_domain(job.apply_url or ""))}
-    )
+    domains = sorted({domain for job in jobs if (domain := normalize_domain(job.apply_url or ""))})
     if not domains:
         return [], []
     adapters = {
         str(adapter.domain): adapter
-        for adapter in (await db.scalars(
-            select(PortalAdapter).where(PortalAdapter.domain.in_(domains))
-        )).all()
+        for adapter in (
+            await db.scalars(select(PortalAdapter).where(PortalAdapter.domain.in_(domains)))
+        ).all()
     }
     consents_required: list[str] = []
     for domain in domains:
         adapter = adapters.get(domain)
         if adapter is None or adapter.status != "active":
             continue
-        portal_consent = await has_consent(
-            db, str(user.id), "portal_account", str(adapter.id)
-        )
+        portal_consent = await has_consent(db, str(user.id), "portal_account", str(adapter.id))
         apply_consent = await has_consent(db, str(user.id), "auto_apply", str(adapter.id))
         # F-ADM-05: also check auto_create_accounts consent and account_creation flag
         create_consent = await has_consent(
             db, str(user.id), "auto_create_accounts", str(adapter.id)
         )
-        creation_flag = await get_environment_flag(db, "account_creation")
-        create_enabled = creation_flag and creation_flag.enabled
+        create_enabled = await get_environment_flag(db, "account_creation")
         if not (portal_consent and apply_consent and (create_consent or not create_enabled)):
             consents_required.append(domain)
     return domains, consents_required
@@ -273,9 +268,7 @@ async def create_batch(db: AsyncSession, user: User, payload: BatchCreateRequest
     if accepted:
         jobs_by_id = {
             str(job.id): job
-            for job in (
-                await db.scalars(select(Job).where(Job.id.in_(accepted)))
-            ).all()
+            for job in (await db.scalars(select(Job).where(Job.id.in_(accepted)))).all()
         }
         accepted_jobs = [jobs_by_id[job_id] for job_id in accepted if job_id in jobs_by_id]
     portals, consents_required = await _portal_preflight(db, user, accepted_jobs)
@@ -484,9 +477,9 @@ async def start_batch(db: AsyncSession, user: User, batch_id: str) -> BatchDetai
         raise ApiError(409, "INVALID_STATE", f"Cannot start a {status} batch.")
     options = batch.options or {}
     # Normalize options to dict if it's a Pydantic model
-    if hasattr(options, 'model_dump'):
+    if hasattr(options, "model_dump"):
         options = options.model_dump()
-    elif hasattr(options, 'dict'):
+    elif hasattr(options, "dict"):
         options = options.dict()
     max_cost = options.get("max_cost_usd")
     budget_ceiling = options.get("budget_ceiling")
@@ -494,7 +487,11 @@ async def start_batch(db: AsyncSession, user: User, batch_id: str) -> BatchDetai
     if isinstance(max_cost, (int, float)) and estimated > float(max_cost):
         raise ApiError(422, "BATCH_BUDGET_EXCEEDED", "Estimated cost exceeds the batch budget.")
     if isinstance(budget_ceiling, (int, float)) and estimated > float(budget_ceiling):
-        raise ApiError(422, "BATCH_BUDGET_CEILING_EXCEEDED", "Estimated cost exceeds batch budget ceiling.")
+        raise ApiError(
+            422,
+            "BATCH_BUDGET_CEILING_EXCEEDED",
+            "Estimated cost exceeds batch budget ceiling.",
+        )
 
     batch.status = BatchStatus.running
     if batch.started_at is None:
@@ -510,22 +507,23 @@ async def start_batch(db: AsyncSession, user: User, batch_id: str) -> BatchDetai
     scheduled = False
     if batch.options:
         # Normalize options to dict if it's a Pydantic model
-        opts = batch.options
-        if hasattr(options, 'model_dump'):
-            opts = options.model_dump()
-        elif hasattr(options, 'dict'):
-            opts = options.dict()
-        scheduled = opts.get("scheduled", False)
+        opts_any: Any = batch.options
+        opts: dict[str, Any] = {}
+        if hasattr(opts_any, "model_dump"):
+            dumped = opts_any.model_dump()
+            opts = dumped if isinstance(dumped, dict) else {}
+        elif isinstance(opts_any, dict):
+            opts = opts_any
+        scheduled = bool(opts.get("scheduled", False))
         if opts.get("consent_required", False):
-            has_consent = await has_consent(
-                db, str(user.id), "auto_apply", None
-            )
-            if not has_consent:
+            consent_ok = await has_consent(db, str(user.id), "auto_apply", None)
+            if not consent_ok:
                 raise ApiError(
-                    409, "CONSENT_REQUIRED",
+                    409,
+                    "CONSENT_REQUIRED",
                     "Auto-apply consent required for scheduled batches.",
                 )
-    
+
     if scheduled:
         # Mark as queued for recurring execution
         await _publish(
@@ -535,7 +533,7 @@ async def start_batch(db: AsyncSession, user: User, batch_id: str) -> BatchDetai
         )
     else:
         await _generate_all(db, user, batch_id)
-    
+
     # Auto-pause on repeated failures (if enabled)
     if scheduled:
         # Count failed items
@@ -548,7 +546,7 @@ async def start_batch(db: AsyncSession, user: User, batch_id: str) -> BatchDetai
                 "batch.paused",
                 {"batch_id": batch_id, "reason": "auto-pause: high failure rate"},
             )
-    
+
     return _detail_out(await _owned_batch(db, user, batch_id))
 
 
@@ -580,9 +578,7 @@ async def cancel_batch(db: AsyncSession, user: User, batch_id: str) -> BatchDeta
     return _detail_out(await _owned_batch(db, user, batch_id))
 
 
-async def _reusable_generation(
-    db: AsyncSession, user: User, item: BatchItem
-) -> str | None:
+async def _reusable_generation(db: AsyncSession, user: User, item: BatchItem) -> str | None:
     """A succeeded generation for this item can be reused on a rerun.
 
     Avoids regenerating (and re-metering) work that already succeeded, which
@@ -612,9 +608,7 @@ async def _finish_running_batch(db: AsyncSession, user: User, batch_id: str) -> 
     return _detail_out(batch)
 
 
-async def _queue_retry(
-    db: AsyncSession, user: User, batch_id: str, item_id: str
-) -> None:
+async def _queue_retry(db: AsyncSession, user: User, batch_id: str, item_id: str) -> None:
     batch = await _owned_batch(db, user, batch_id)
     item = next((i for i in batch.items if str(i.id) == item_id), None)
     if item is None:

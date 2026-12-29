@@ -20,9 +20,6 @@ class BatchOptions(BaseModel):
     scheduled: bool = False
     consent_required: bool = False
     budget_ceiling: float | None = None
-    scheduled: bool = False
-    consent_required: bool = False
-    budget_ceiling: float | None = None
 
 
 class BatchCreateRequest(BaseModel):
