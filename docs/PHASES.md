@@ -71,6 +71,6 @@ Last updated: 2026-12-29
 | 14 | Phase 5 — interview prep (`GET /career/interview-prep/{job_id}`: technical/gap/behavioral/closing questions grounded in confirmed facts; STAR scaffolds cite fact IDs; optional LLM rephrase of question text only) | Phase 5 | ✅ done (DB check pending Docker) | `57675c8` |
 | 15 | Phase 5 — career agent (`GET /career/plan`: 7-day plan composed from roadmap + salary insights + top matches; bounded ≤7 days/≤5 steps, optional LLM label polish only, on-demand no persistence) | Phase 5 | ✅ done (DB check pending Docker) | `650cda9` |
 | 16 | Cleanup pre-existing lint/type debt: ruff 7→0, mypy 23→0 across 147 files (dup `BatchOptions` fields, missing `TaskStatus.cancelled` + migration `phase5_003`, usage breakdown typing, `creation_flag.enabled` bug, consent shadowing, None counts, retention `rowcount` casts) | maintenance | ✅ done | `83a3a7c` |
-| 17 | Consented de-identified global preference aggregates (`global_preference_aggregates`, scalar dims only, k≥5 threshold, ±3pt capped blend, admin `GET /admin/preferences/global`) | F-MEM-03 tail | ✅ done (DB check pending Docker) | *(this slice)* |
+| 17 | Consented de-identified global preference aggregates (`global_preference_aggregates`, scalar dims only, k≥5 threshold, ±3pt capped blend, admin `GET /admin/preferences/global`) | F-MEM-03 tail | ✅ done (DB check pending Docker) | `f336f2e` |
 
 **How to resume:** pick the first ⬜ item whose blocker is clear; update this table (status + commit) in the same commit as the slice.
