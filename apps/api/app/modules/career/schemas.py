@@ -63,3 +63,15 @@ class InterviewPrepOut(BaseModel):
     job_title: str
     questions: list[InterviewQuestionOut]
     generated_by: str
+
+
+class DayActionOut(BaseModel):
+    day: int
+    kind: str
+    title: str
+
+
+class CareerPlanOut(BaseModel):
+    summary: str
+    days: list[DayActionOut]
+    generated_by: str

@@ -3,13 +3,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User
 from app.db.session import get_db
+from app.modules.career.agent import get_career_plan
 from app.modules.career.interview import get_interview_prep
 from app.modules.career.salary import get_salary_insights
-from app.modules.career.schemas import InterviewPrepOut, SalaryInsightsOut, SkillRoadmapOut
+from app.modules.career.schemas import (
+    CareerPlanOut,
+    InterviewPrepOut,
+    SalaryInsightsOut,
+    SkillRoadmapOut,
+)
 from app.modules.career.service import get_skill_roadmap
 from app.modules.users.router import get_current_user_obj
 
 router = APIRouter(prefix="/career", tags=["career"])
+
+
+@router.get("/plan", response_model=CareerPlanOut)
+async def career_plan_endpoint(
+    limit: int = Query(default=5, ge=1, le=5),
+    currency: str = Query(default="USD"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> CareerPlanOut:
+    return await get_career_plan(db, current_user, limit=limit, currency=currency)
 
 
 @router.get("/interview-prep/{job_id}", response_model=InterviewPrepOut)
