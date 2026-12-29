@@ -40,3 +40,26 @@ class SalaryInsightsOut(BaseModel):
     band: SalaryBandOut
     percentiles: SalaryPercentilesOut
     warnings: list[str] = []
+
+
+class StarScaffoldOut(BaseModel):
+    situation: str
+    task: str
+    action: str
+    result: str
+    fact_ids: list[str] = []
+
+
+class InterviewQuestionOut(BaseModel):
+    kind: str
+    skill: str | None = None
+    question: str
+    why: str
+    star: StarScaffoldOut | None = None
+
+
+class InterviewPrepOut(BaseModel):
+    job_id: str
+    job_title: str
+    questions: list[InterviewQuestionOut]
+    generated_by: str
