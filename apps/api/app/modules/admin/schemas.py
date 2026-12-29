@@ -165,6 +165,20 @@ class AdminFeedbackSummaryOut(BaseModel):
     recent_signals: list[dict[str, Any]] = []
 
 
+class AdminGlobalPreferenceRowOut(BaseModel):
+    dimension: str
+    key: str
+    adjustment: float
+    user_count: int
+    signal_count: int
+
+
+class AdminGlobalPreferencesOut(BaseModel):
+    items: list[AdminGlobalPreferenceRowOut] = []
+    min_users: int
+    enabled: bool
+
+
 class AdminFlagOut(BaseModel):
     key: str
     environment: str

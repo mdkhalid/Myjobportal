@@ -359,6 +359,16 @@ async def record_preference_signal(
         {"action": action, "job_id": signal.job_id, "signal_count": len(rows)},
     )
     await db.flush()
+
+    # Consented de-identified global aggregates (best-effort refresh).
+    from app.modules.memory.global_preferences import record_global_signal
+
+    await record_global_signal(
+        db,
+        user_id=str(user.id),
+        weight=float(signal.weight),
+        features=signal.features,
+    )
     return signal
 
 

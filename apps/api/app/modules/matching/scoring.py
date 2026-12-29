@@ -139,6 +139,7 @@ def score_job(
     resume_text: str,
     job: Job,
     preferences: dict[str, Any] | None = None,
+    global_preferences: dict[str, Any] | None = None,
     company_name: str | None = None,
     vector_similarity: float | None = None,
     vector_weight: float = 0.0,
@@ -171,6 +172,19 @@ def score_job(
         region=job.region,
     )
     composite = max(0.0, min(100.0, composite + preference_points))
+
+    # Global de-identified trend blend (capped ±3 pts by default; see
+    # memory.global_preferences). Applied only with thresholded weights.
+    from app.modules.memory.global_preferences import global_adjustment
+
+    global_points, global_reasons = global_adjustment(
+        global_preferences,
+        remote_type=job.remote_type,
+        seniority=job.seniority,
+        employment_type=job.employment_type,
+        region=job.region,
+    )
+    composite = max(0.0, min(100.0, composite + global_points))
 
     # Hybrid vector fusion (only when both the job and resume have vectors;
     # callers pass similarity=None otherwise): convex blend toward the
@@ -219,6 +233,8 @@ def score_job(
         summary += f" Learned preferences adjusted fit by {preference_points:+.1f} pts."
     if vector_points is not None and vector_points != 0:
         summary += f" Hybrid semantic recall adjusted fit by {vector_points:+.1f} pts."
+    if global_points != 0:
+        summary += f" Global trends adjusted fit by {global_points:+.1f} pts."
 
     def _evidence(term: str, field: str, text: str) -> dict[str, Any]:
         idx = text.lower().find(term.lower())
@@ -250,6 +266,8 @@ def score_job(
         ],
         "learned_preferences": preference_reasons,
         "preference_adjustment": preference_points,
+        "global_preferences": global_reasons,
+        "global_adjustment": global_points,
         "vector_similarity": vector_similarity,
         "vector_adjustment": vector_points,
     }
@@ -266,6 +284,8 @@ def score_job(
         "missing_skills": missing,
         "preference_adjustment": preference_points,
         "preference_reasons": preference_reasons,
+        "global_adjustment": global_points,
+        "global_reasons": global_reasons,
         "vector_similarity": vector_similarity,
         "vector_adjustment": vector_points,
         "rationale": rationale,

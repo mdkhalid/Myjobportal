@@ -918,6 +918,37 @@ class PreferenceSignal(Base):
     user: Mapped[User] = relationship(back_populates="preference_signals")
 
 
+class GlobalPreferenceAggregate(Base):
+    """De-identified, k-anonymised preference adjustments (no user_id).
+
+    One row per (dimension, key); ``user_count`` is the number of distinct
+    contributing users and rows below the configured threshold are never
+    returned/applied. Scalar dimensions only (remote_type, seniority,
+    employment_type, region) — company/skill keys are excluded by design.
+    """
+
+    __tablename__ = "global_preference_aggregates"
+    __table_args__ = (
+        UniqueConstraint("dimension", "key", name="uq_global_pref_dim_key"),
+        Index("ix_global_pref_dim_adj", "dimension", "adjustment"),
+    )
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    dimension: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    key: Mapped[str] = mapped_column(String(200), nullable=False)
+    adjustment: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    user_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    signal_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
 class AgentRun(Base):
     __tablename__ = "agent_runs"
 
@@ -1490,6 +1521,7 @@ class BillingWebhookEvent(Base):
 
 __all__ = [
     "AgentRun",
+    "GlobalPreferenceAggregate",
     "AgentStep",
     "AppMethod",
     "AuditLog",

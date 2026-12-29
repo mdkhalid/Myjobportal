@@ -11,6 +11,7 @@ from app.modules.admin.schemas import (
     AdminConsentOut,
     AdminFeedbackSummaryOut,
     AdminFlagOut,
+    AdminGlobalPreferencesOut,
     AdminSourceCreate,
     AdminSourceOut,
     AdminSourcePatch,
@@ -28,6 +29,7 @@ from app.modules.admin.service import (
     get_admin_batch,
     get_break_glass_memory,
     get_feedback_summary,
+    get_global_preferences,
     get_source,
     list_admin_agent_runs,
     list_admin_batches,
@@ -207,6 +209,14 @@ async def sync_source_endpoint(
     current_user: User = Depends(get_current_user_obj),
 ) -> dict[str, object]:
     return await trigger_source_sync(db, current_user, source_id, ip=_client_ip(request))
+
+
+@router.get("/preferences/global", response_model=AdminGlobalPreferencesOut)
+async def global_preferences_endpoint(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> AdminGlobalPreferencesOut:
+    return await get_global_preferences(db, current_user)
 
 
 @router.get("/feedback/summary", response_model=AdminFeedbackSummaryOut)

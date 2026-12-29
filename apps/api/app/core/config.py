@@ -121,6 +121,13 @@ class Settings(BaseSettings):
     hybrid_recall_limit: int = 200
     hybrid_vector_weight: float = 0.35
 
+    # Global de-identified preference aggregates (F-MEM-03 tail): opt-in via
+    # the memory_learning consent; scalar dimensions only, k-anonymity
+    # thresholded, blended into scoring capped at ±3 points.
+    feature_global_preferences: bool = True
+    global_preference_min_users: int = 5
+    global_preference_cap_points: float = 3.0
+
 
 @lru_cache
 def get_settings() -> Settings:

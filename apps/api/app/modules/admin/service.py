@@ -34,6 +34,7 @@ from app.db.models import (
     Consent,
     ConsentScope,
     FeatureFlag,
+    GlobalPreferenceAggregate,
     Job,
     JobSource,
     JobStatus,
@@ -53,6 +54,8 @@ from app.modules.admin.schemas import (
     AdminFeedbackSummaryOut,
     AdminFeedbackTopCompanyOut,
     AdminFlagOut,
+    AdminGlobalPreferenceRowOut,
+    AdminGlobalPreferencesOut,
     AdminSourceOut,
     AuditLogOut,
     BreakGlassGrantOut,
@@ -839,6 +842,42 @@ async def trigger_source_sync(
 # ---------------------------------------------------------------------------
 # Match feedback aggregates (F-MATCH-05 admin view)
 # ---------------------------------------------------------------------------
+
+
+async def get_global_preferences(
+    db: AsyncSession, admin: User
+) -> AdminGlobalPreferencesOut:
+    """Thresholded de-identified aggregates (admin-only, no user data)."""
+    require_admin(admin)
+    from app.modules.memory.global_preferences import global_enabled
+
+    min_users = max(1, int(get_settings().global_preference_min_users))
+    rows = list(
+        (
+            await db.scalars(
+                select(GlobalPreferenceAggregate)
+                .where(GlobalPreferenceAggregate.user_count >= min_users)
+                .order_by(
+                    GlobalPreferenceAggregate.dimension.asc(),
+                    GlobalPreferenceAggregate.adjustment.desc(),
+                )
+            )
+        ).all()
+    )
+    return AdminGlobalPreferencesOut(
+        items=[
+            AdminGlobalPreferenceRowOut(
+                dimension=row.dimension,
+                key=row.key,
+                adjustment=float(row.adjustment),
+                user_count=int(row.user_count),
+                signal_count=int(row.signal_count),
+            )
+            for row in rows
+        ],
+        min_users=min_users,
+        enabled=global_enabled(),
+    )
 
 
 async def get_feedback_summary(

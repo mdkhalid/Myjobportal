@@ -183,6 +183,9 @@ async def run_matching(
             jobs = [*jobs, *extra]
 
     learned = await get_learned_weights(db, str(user.id))
+    from app.modules.memory.global_preferences import get_global_weights
+
+    global_weights = await get_global_weights(db)
     scored: list[tuple[float, Job, dict[str, Any]]] = []
     for job in jobs:
         result = score_job(
@@ -191,6 +194,7 @@ async def run_matching(
             resume_text=resume_text,
             job=job,
             preferences=learned or None,
+            global_preferences=global_weights or None,
             company_name=job.company.name if job.company else None,
             vector_similarity=vector_by_job.get(str(job.id)),
             vector_weight=settings.hybrid_vector_weight if vector_by_job else 0.0,
