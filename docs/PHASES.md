@@ -67,7 +67,7 @@ Last updated: 2026-12-29
 | 10 | External KMS/vault + production email provider wiring | F-PORT-06, F-NOTIF-03 | ⬜ pending vendors | — |
 | 11 | Billing UI + real payment provider | Phase 4 tail | ⬜ pending provider | — |
 | 12 | Phase 5 intelligence — skill roadmap (`GET /career/skill-roadmap`: gap aggregation → prioritized plan, optional LLM action enrichment) | Phase 5 | ✅ slice 1 done (DB check pending Docker) | `d3f8c96` |
-| 13 | Phase 5 — salary insights (`GET /career/salary-insights`: nearest-rank percentiles over posted midpoints, sample size/window/sources, small-sample warnings) | Phase 5 | ✅ done (DB check pending Docker) | *(this slice)* |
+| 13 | Phase 5 — salary insights (`GET /career/salary-insights`: nearest-rank percentiles over posted midpoints, sample size/window/sources, small-sample warnings) | Phase 5 | ✅ done (DB check pending Docker) | `7c4e54a` |
 | 14 | Phase 5 — interview prep (role question sets grounded in confirmed facts) | Phase 5 | ⬜ next | — |
 | 15 | Phase 5 — career agent (multi-step plan/weekly strategy, bounded+capped) | Phase 5 | ⬜ pending | — |
 
