@@ -69,7 +69,7 @@ Last updated: 2026-12-29
 | 12 | Phase 5 intelligence — skill roadmap (`GET /career/skill-roadmap`: gap aggregation → prioritized plan, optional LLM action enrichment) | Phase 5 | ✅ slice 1 done (DB check pending Docker) | `d3f8c96` |
 | 13 | Phase 5 — salary insights (`GET /career/salary-insights`: nearest-rank percentiles over posted midpoints, sample size/window/sources, small-sample warnings) | Phase 5 | ✅ done (DB check pending Docker) | `7c4e54a` |
 | 14 | Phase 5 — interview prep (`GET /career/interview-prep/{job_id}`: technical/gap/behavioral/closing questions grounded in confirmed facts; STAR scaffolds cite fact IDs; optional LLM rephrase of question text only) | Phase 5 | ✅ done (DB check pending Docker) | `57675c8` |
-| 15 | Phase 5 — career agent (`GET /career/plan`: 7-day plan composed from roadmap + salary insights + top matches; bounded ≤7 days/≤5 steps, optional LLM label polish only, on-demand no persistence) | Phase 5 | ✅ done (DB check pending Docker) | *(this slice)* |
+| 15 | Phase 5 — career agent (`GET /career/plan`: 7-day plan composed from roadmap + salary insights + top matches; bounded ≤7 days/≤5 steps, optional LLM label polish only, on-demand no persistence) | Phase 5 | ✅ done (DB check pending Docker) | `650cda9` |
 | 16 | Cleanup pre-existing lint/type debt (`batches/service.py`, `usage/service.py`, `TaskStatus.cancelled`) | maintenance | ⬜ next | — |
 
 **How to resume:** pick the first ⬜ item whose blocker is clear; update this table (status + commit) in the same commit as the slice.
