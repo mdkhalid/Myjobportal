@@ -14,3 +14,29 @@ class SkillRoadmapOut(BaseModel):
     matches_considered: int
     total_gap_mentions: int
     generated_by: str
+
+
+class SalaryBandOut(BaseModel):
+    min: float | None = None
+    p25: float | None = None
+    median: float | None = None
+    p75: float | None = None
+    max: float | None = None
+
+
+class SalaryPercentilesOut(BaseModel):
+    p10: float | None = None
+    p25: float | None = None
+    p50: float | None = None
+    p75: float | None = None
+    p90: float | None = None
+
+
+class SalaryInsightsOut(BaseModel):
+    currency: str
+    sample_size: int
+    window_days: int
+    sources: list[str] = []
+    band: SalaryBandOut
+    percentiles: SalaryPercentilesOut
+    warnings: list[str] = []

@@ -3,11 +3,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User
 from app.db.session import get_db
-from app.modules.career.schemas import SkillRoadmapOut
+from app.modules.career.salary import get_salary_insights
+from app.modules.career.schemas import SalaryInsightsOut, SkillRoadmapOut
 from app.modules.career.service import get_skill_roadmap
 from app.modules.users.router import get_current_user_obj
 
 router = APIRouter(prefix="/career", tags=["career"])
+
+
+@router.get("/salary-insights", response_model=SalaryInsightsOut)
+async def salary_insights_endpoint(
+    currency: str = Query(default="USD"),
+    title_contains: str | None = Query(default=None),
+    region: str | None = Query(default=None),
+    window_days: int = Query(default=180, ge=1, le=3650),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> SalaryInsightsOut:
+    return await get_salary_insights(
+        db,
+        currency=currency,
+        title_contains=title_contains,
+        region=region,
+        window_days=window_days,
+    )
 
 
 @router.get("/skill-roadmap", response_model=SkillRoadmapOut)
