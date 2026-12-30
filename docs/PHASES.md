@@ -77,3 +77,23 @@ Last updated: 2026-12-30
 | 20 | Career frontend pages (`/app/career`: roadmap, salary insights, weekly plan, interview prep by job ID; nav + typed API client) | Phase 5 UI | ✅ done (web tests + build green) | `ed1aaef` |
 
 **How to resume:** pick the first ⬜ item whose blocker is clear; update this table (status + commit) in the same commit as the slice.
+
+### Remaining work (audited 2026-12-30)
+
+**Blocked on external decisions/vendors/credentials:**
+- #8 Live pilot submission — adapter ToS/legal review (F-APP-05/F-PORT-01)
+- #10 External KMS/vault provider (F-PORT-06) + production email provider + transactional auth/reminder emails (F-NOTIF-03)
+- #11 Billing UI + real payment provider
+- #7 tail Live ≥90% LLM parse-accuracy run + LLM eval fixtures — needs a real key (`tests.run_parse_eval --strict`)
+- #9 tail RLS deploy flip — ops sets `myjobportal_app` password + `DATABASE_URL_APP` (see `docs/RLS_CUTOVER.md`)
+
+**Buildable now (no external dependency), in suggested order:**
+- #21 Run pending DB checks once Docker/Postgres is up: `run_roadmap_check`, `run_salary_check`, `run_interview_check`, `run_career_plan_check`, `run_global_prefs_check`, `run_admin_users_check`, `run_batch_autocreate_check`, `run_answer_vectors_check`
+- #22 Admin tails: F-AGT-03 admin run inspector, cache-hit/anomaly alerts, real cost metering (today $0/item), F-PORT-07 drift-alert routing + metrics UI
+- #23 Batch/apply tails: driver-level PDF upload wiring (lands with first reviewed adapter), live-view-driven new-account verification, multi-replica browser pool, per-adapter live caps (F-BATCH-05)
+- #24 F-PLAT-07 tails: production sampled audits + prompt kill switch
+- #25 Career persistence: save/schedule career plans (today on-demand only); application-outcome analytics
+
+**Not built at all:** browser extension, employer/recruiter portal, mobile PWA/push, multi-language resumes.
+
+**Housekeeping:** untracked `submitted` (empty file) and `docs/PHASE_4_COMPLETE_SUMMARY.md` at repo root — commit or delete.
