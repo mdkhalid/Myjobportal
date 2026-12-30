@@ -121,6 +121,82 @@ export interface MatchPageOut {
   has_more: boolean;
 }
 
+export interface RoadmapStepOut {
+  skill: string;
+  priority: number;
+  share: number;
+  why: string;
+  actions: string[];
+}
+
+export interface SkillRoadmapOut {
+  items: RoadmapStepOut[];
+  matches_considered: number;
+  total_gap_mentions: number;
+  generated_by: string;
+}
+
+export interface SalaryBandOut {
+  min: number | null;
+  p25: number | null;
+  median: number | null;
+  p75: number | null;
+  max: number | null;
+}
+
+export interface SalaryPercentilesOut {
+  p10: number | null;
+  p25: number | null;
+  p50: number | null;
+  p75: number | null;
+  p90: number | null;
+}
+
+export interface SalaryInsightsOut {
+  currency: string;
+  sample_size: number;
+  window_days: number;
+  sources: string[];
+  band: SalaryBandOut;
+  percentiles: SalaryPercentilesOut;
+  warnings: string[];
+}
+
+export interface StarScaffoldOut {
+  situation: string;
+  task: string;
+  action: string;
+  result: string;
+  fact_ids: string[];
+}
+
+export interface InterviewQuestionOut {
+  kind: string;
+  skill: string | null;
+  question: string;
+  why: string;
+  star: StarScaffoldOut | null;
+}
+
+export interface InterviewPrepOut {
+  job_id: string;
+  job_title: string;
+  questions: InterviewQuestionOut[];
+  generated_by: string;
+}
+
+export interface DayActionOut {
+  day: number;
+  kind: string;
+  title: string;
+}
+
+export interface CareerPlanOut {
+  summary: string;
+  days: DayActionOut[];
+  generated_by: string;
+}
+
 export interface GenerationOut {
   id: string;
   type: string;
@@ -914,6 +990,38 @@ export const api = {
       body: JSON.stringify({ answer }),
     }),
   getSkillGaps: () => apiFetch<SkillGapsOut>("/api/v1/matches/skill-gaps"),
+  // Career intelligence (Phase 5)
+  getSkillRoadmap: (params?: { min_score?: number; limit?: number; match_limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.min_score !== undefined) qs.set("min_score", String(params.min_score));
+    if (params?.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params?.match_limit !== undefined) qs.set("match_limit", String(params.match_limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<SkillRoadmapOut>(`/api/v1/career/skill-roadmap${suffix}`);
+  },
+  getSalaryInsights: (params?: {
+    currency?: string;
+    title_contains?: string;
+    region?: string;
+    window_days?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.currency) qs.set("currency", params.currency);
+    if (params?.title_contains) qs.set("title_contains", params.title_contains);
+    if (params?.region) qs.set("region", params.region);
+    if (params?.window_days !== undefined) qs.set("window_days", String(params.window_days));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<SalaryInsightsOut>(`/api/v1/career/salary-insights${suffix}`);
+  },
+  getInterviewPrep: (jobId: string) =>
+    apiFetch<InterviewPrepOut>(`/api/v1/career/interview-prep/${jobId}`),
+  getCareerPlan: (params?: { limit?: number; currency?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params?.currency) qs.set("currency", params.currency);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<CareerPlanOut>(`/api/v1/career/plan${suffix}`);
+  },
   listSavedSearches: () =>
     apiFetch<{ items: SavedSearchOut[] }>("/api/v1/searches/saved"),
   createSavedSearch: (payload: {

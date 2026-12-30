@@ -40,6 +40,9 @@ export function Layout() {
               <NavLink to="/app/memory" className={({ isActive }) => (isActive ? "nav-active" : undefined)}>
                 Memory
               </NavLink>
+              <NavLink to="/app/career" className={({ isActive }) => (isActive ? "nav-active" : undefined)}>
+                Career
+              </NavLink>
               <NavLink to="/app/portals" className={({ isActive }) => (isActive ? "nav-active" : undefined)}>
                 Portals
               </NavLink>

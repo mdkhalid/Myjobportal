@@ -5,6 +5,7 @@ import { LoginPage, SignupPage } from "../features/auth/AuthPages";
 import { AdminPage } from "../features/admin/AdminPage";
 import { ApplicationsPage } from "../features/applications/ApplicationsPage";
 import { BatchesPage } from "../features/batches/BatchesPage";
+import { CareerPage } from "../features/career/CareerPage";
 import { MemoryPage } from "../features/memory/MemoryPage";
 import { PortalsPage } from "../features/portals/PortalsPage";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
@@ -116,6 +117,14 @@ export const router = createBrowserRouter([
         element: (
           <RequireAuth>
             <MemoryPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: "/app/career",
+        element: (
+          <RequireAuth>
+            <CareerPage />
           </RequireAuth>
         ),
       },

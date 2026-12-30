@@ -74,5 +74,6 @@ Last updated: 2026-12-30
 | 17 | Consented de-identified global preference aggregates (`global_preference_aggregates`, scalar dims only, k≥5 threshold, ±3pt capped blend, admin `GET /admin/preferences/global`) | F-MEM-03 tail | ✅ done (DB check pending Docker) | `f336f2e` |
 | 18 | Admin user lookup + account-state support (`GET /admin/users?q=&status=`, `PATCH /admin/users/{id}` force-verify/status, metadata-only + audited; memory still break-glass-only) | F-ADM-04 | ✅ done (DB check pending Docker) | `5a3a35b` |
 | 19 | Batch `auto_create_accounts` option wiring (preflight `account_creations_required`, start fails closed `409 ACCOUNT_CREATION_CONSENT_REQUIRED`, option-off never blocks on creation) | F-BATCH-02, F-PORT-03 | ✅ done (DB check pending Docker) | `66f3f9f` |
+| 20 | Career frontend pages (`/app/career`: roadmap, salary insights, weekly plan, interview prep by job ID; nav + typed API client) | Phase 5 UI | ✅ done (web tests + build green) | *(this slice)* |
 
 **How to resume:** pick the first ⬜ item whose blocker is clear; update this table (status + commit) in the same commit as the slice.
