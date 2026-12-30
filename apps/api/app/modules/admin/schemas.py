@@ -3,6 +3,26 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class AdminUserOut(BaseModel):
+    id: str
+    email: str
+    full_name: str
+    role: str
+    status: str
+    email_verified: bool
+    created_at: str | None = None
+    last_login_at: str | None = None
+    resume_count: int = 0
+    match_count: int = 0
+    application_count: int = 0
+    generation_count: int = 0
+
+
+class AdminUserPatchRequest(BaseModel):
+    status: str | None = None
+    email_verified: bool | None = None
+
+
 class AuditLogOut(BaseModel):
     id: int
     actor_id: str | None = None

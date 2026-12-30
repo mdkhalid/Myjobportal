@@ -15,6 +15,8 @@ from app.modules.admin.schemas import (
     AdminSourceCreate,
     AdminSourceOut,
     AdminSourcePatch,
+    AdminUserOut,
+    AdminUserPatchRequest,
     AuditLogOut,
     BreakGlassCreateRequest,
     BreakGlassGrantOut,
@@ -39,7 +41,9 @@ from app.modules.admin.service import (
     list_feature_flags,
     list_sources,
     patch_source,
+    patch_user,
     revoke_break_glass,
+    search_users,
     trigger_source_sync,
     update_feature_flag,
 )
@@ -300,6 +304,38 @@ async def revoke_break_glass_endpoint(
     current_user: User = Depends(get_current_user_obj),
 ) -> BreakGlassGrantOut:
     return await revoke_break_glass(db, current_user, grant_id, ip=_client_ip(request))
+
+
+@router.get("/users", response_model=list[AdminUserOut])
+async def search_users_endpoint(
+    request: Request,
+    q: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> list[AdminUserOut]:
+    return await search_users(
+        db, current_user, query=q, status=status, limit=limit, ip=_client_ip(request)
+    )
+
+
+@router.patch("/users/{user_id}", response_model=AdminUserOut)
+async def patch_user_endpoint(
+    user_id: str,
+    payload: AdminUserPatchRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user_obj),
+) -> AdminUserOut:
+    return await patch_user(
+        db,
+        current_user,
+        user_id,
+        status=payload.status,
+        email_verified=payload.email_verified,
+        ip=_client_ip(request),
+    )
 
 
 @router.get("/users/{user_id}/memory", response_model=BreakGlassMemoryOut)

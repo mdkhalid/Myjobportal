@@ -27,6 +27,7 @@ from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.db.models import (
     AgentRun,
+    Application,
     AuditLog,
     Batch,
     BatchStatus,
@@ -34,12 +35,17 @@ from app.db.models import (
     Consent,
     ConsentScope,
     FeatureFlag,
+    Generation,
     GlobalPreferenceAggregate,
     Job,
     JobSource,
     JobStatus,
+    Match,
     PreferenceSignal,
+    Resume,
     User,
+    UserRole,
+    UserStatus,
 )
 from app.modules.admin.audit import record_audit
 from app.modules.admin.schemas import (
@@ -57,6 +63,7 @@ from app.modules.admin.schemas import (
     AdminGlobalPreferenceRowOut,
     AdminGlobalPreferencesOut,
     AdminSourceOut,
+    AdminUserOut,
     AuditLogOut,
     BreakGlassGrantOut,
     BreakGlassMemoryOut,
@@ -1054,3 +1061,159 @@ async def update_feature_flag(
     await db.commit()
     await db.refresh(row)
     return _flag_out(env, key, row)
+
+
+# ---------------------------------------------------------------------------
+# User lookup + account-state support (F-ADM-04)
+# ---------------------------------------------------------------------------
+
+_PATCHABLE_STATUSES = {UserStatus.active, UserStatus.suspended, UserStatus.pending}
+
+
+def _role_str(role: object) -> str:
+    return role.value if isinstance(role, UserRole) else str(role)
+
+
+def _status_str(status: object) -> str:
+    return status.value if isinstance(status, UserStatus) else str(status)
+
+
+async def _user_counts(db: AsyncSession, user_ids: list[str]) -> dict[str, dict[str, int]]:
+    if not user_ids:
+        return {}
+    counts: dict[str, dict[str, int]] = {
+        uid: {
+            "resumes": 0,
+            "matches": 0,
+            "applications": 0,
+            "generations": 0,
+        }
+        for uid in user_ids
+    }
+
+    async def _fill(model: Any, field: str) -> None:
+        rows = (
+            await db.execute(
+                select(model.user_id, func.count(model.id))
+                .where(model.user_id.in_(user_ids))
+                .group_by(model.user_id)
+            )
+        ).all()
+        for uid, total in rows:
+            if str(uid) in counts:
+                counts[str(uid)][field] = int(total)
+
+    await _fill(Resume, "resumes")
+    await _fill(Match, "matches")
+    await _fill(Application, "applications")
+    await _fill(Generation, "generations")
+    return counts
+
+
+def _user_out(user: User, counts: dict[str, int]) -> AdminUserOut:
+    return AdminUserOut(
+        id=str(user.id),
+        email=user.email,
+        full_name=user.full_name,
+        role=_role_str(user.role),
+        status=_status_str(user.status),
+        email_verified=user.email_verified_at is not None,
+        created_at=user.created_at.isoformat() if user.created_at else None,
+        last_login_at=user.last_login_at.isoformat() if user.last_login_at else None,
+        resume_count=counts.get("resumes", 0),
+        match_count=counts.get("matches", 0),
+        application_count=counts.get("applications", 0),
+        generation_count=counts.get("generations", 0),
+    )
+
+
+async def search_users(
+    db: AsyncSession,
+    admin: User,
+    *,
+    query: str | None = None,
+    status: str | None = None,
+    limit: int = 20,
+    ip: str | None = None,
+) -> list[AdminUserOut]:
+    """Metadata-only user search (no resume/memory content). Audited."""
+    require_admin(admin)
+    limit = max(1, min(limit, 100))
+    stmt = select(User)
+    if query and query.strip():
+        needle = f"%{query.strip().lower()}%"
+        stmt = stmt.where(
+            func.lower(User.email).like(needle) | func.lower(User.full_name).like(needle)
+        )
+    if status:
+        try:
+            parsed_status = UserStatus(status)
+        except ValueError as exc:
+            raise ApiError(422, "VALIDATION_ERROR", f"Invalid status: {status}") from exc
+        stmt = stmt.where(User.status == parsed_status)
+    users = list((await db.scalars(stmt.order_by(User.created_at.desc()).limit(limit))).all())
+
+    await record_audit(
+        db,
+        actor_id=str(admin.id),
+        action="user.searched",
+        entity="user",
+        metadata={"query": (query or "")[:100], "status": status, "results": len(users)},
+        ip=ip,
+    )
+    await db.commit()
+
+    counts = await _user_counts(db, [str(u.id) for u in users])
+    return [_user_out(user, counts.get(str(user.id), {})) for user in users]
+
+
+async def patch_user(
+    db: AsyncSession,
+    admin: User,
+    user_id: str,
+    *,
+    status: str | None = None,
+    email_verified: bool | None = None,
+    ip: str | None = None,
+) -> AdminUserOut:
+    """Force-verify and/or change account status. Audited; no delete path."""
+    require_admin(admin)
+    target = await db.get(User, user_id)
+    if target is None:
+        raise ApiError(404, "NOT_FOUND", "User not found.")
+
+    changes: dict[str, Any] = {}
+    if status is not None:
+        try:
+            parsed = UserStatus(status)
+        except ValueError as exc:
+            raise ApiError(422, "VALIDATION_ERROR", f"Invalid status: {status}") from exc
+        if parsed not in _PATCHABLE_STATUSES:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "Status must be one of: pending, active, suspended.",
+            )
+        if parsed != target.status:
+            target.status = parsed
+            changes["status"] = parsed.value
+    if email_verified is True and target.email_verified_at is None:
+        target.email_verified_at = _now()
+        changes["email_verified"] = True
+    elif email_verified is False and target.email_verified_at is not None:
+        target.email_verified_at = None
+        changes["email_verified"] = False
+
+    await record_audit(
+        db,
+        actor_id=str(admin.id),
+        action="user.updated",
+        entity="user",
+        entity_id=str(target.id),
+        metadata={"changes": changes, "target_email": target.email},
+        ip=ip,
+    )
+    await db.commit()
+    await db.refresh(target)
+    counts = await _user_counts(db, [str(target.id)])
+    return _user_out(target, counts.get(str(target.id), {}))
