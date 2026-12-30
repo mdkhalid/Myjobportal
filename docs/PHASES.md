@@ -66,14 +66,15 @@ Last updated: 2026-12-30
 | 9 | RLS FORCE / app-role cutover groundwork (`phase5_002` LOGIN+FORCE, `DATABASE_URL_APP`/`RLS_FORCE`, runbook) | F-MEM-05 | ✅ groundwork done (deploy flip pending ops) | `dd8791b` |
 | 10 | External KMS/vault + production email provider wiring | F-PORT-06, F-NOTIF-03 | ⬜ pending vendors | — |
 | 11 | Billing UI + real payment provider | Phase 4 tail | ⬜ pending provider | — |
-| 12 | Phase 5 intelligence — skill roadmap (`GET /career/skill-roadmap`: gap aggregation → prioritized plan, optional LLM action enrichment) | Phase 5 | ✅ slice 1 done (DB check pending Docker) | `d3f8c96` |
-| 13 | Phase 5 — salary insights (`GET /career/salary-insights`: nearest-rank percentiles over posted midpoints, sample size/window/sources, small-sample warnings) | Phase 5 | ✅ done (DB check pending Docker) | `7c4e54a` |
-| 14 | Phase 5 — interview prep (`GET /career/interview-prep/{job_id}`: technical/gap/behavioral/closing questions grounded in confirmed facts; STAR scaffolds cite fact IDs; optional LLM rephrase of question text only) | Phase 5 | ✅ done (DB check pending Docker) | `57675c8` |
-| 15 | Phase 5 — career agent (`GET /career/plan`: 7-day plan composed from roadmap + salary insights + top matches; bounded ≤7 days/≤5 steps, optional LLM label polish only, on-demand no persistence) | Phase 5 | ✅ done (DB check pending Docker) | `650cda9` |
+| 12 | Phase 5 intelligence — skill roadmap (`GET /career/skill-roadmap`: gap aggregation → prioritized plan, optional LLM action enrichment) | Phase 5 | ✅ done (DB-verified) | `d3f8c96` |
+| 13 | Phase 5 — salary insights (`GET /career/salary-insights`: nearest-rank percentiles over posted midpoints, sample size/window/sources, small-sample warnings) | Phase 5 | ✅ done (DB-verified) | `7c4e54a` |
+| 14 | Phase 5 — interview prep (`GET /career/interview-prep/{job_id}`: technical/gap/behavioral/closing questions grounded in confirmed facts; STAR scaffolds cite fact IDs; optional LLM rephrase of question text only) | Phase 5 | ✅ done (DB-verified) | `57675c8` |
+| 15 | Phase 5 — career agent (`GET /career/plan`: 7-day plan composed from roadmap + salary insights + top matches; bounded ≤7 days/≤5 steps, optional LLM label polish only, on-demand no persistence) | Phase 5 | ✅ done (DB-verified) | `650cda9` |
 | 16 | Cleanup pre-existing lint/type debt: ruff 7→0, mypy 23→0 across 147 files (dup `BatchOptions` fields, missing `TaskStatus.cancelled` + migration `phase5_003`, usage breakdown typing, `creation_flag.enabled` bug, consent shadowing, None counts, retention `rowcount` casts) | maintenance | ✅ done | `83a3a7c` |
-| 17 | Consented de-identified global preference aggregates (`global_preference_aggregates`, scalar dims only, k≥5 threshold, ±3pt capped blend, admin `GET /admin/preferences/global`) | F-MEM-03 tail | ✅ done (DB check pending Docker) | `f336f2e` |
-| 18 | Admin user lookup + account-state support (`GET /admin/users?q=&status=`, `PATCH /admin/users/{id}` force-verify/status, metadata-only + audited; memory still break-glass-only) | F-ADM-04 | ✅ done (DB check pending Docker) | `5a3a35b` |
-| 19 | Batch `auto_create_accounts` option wiring (preflight `account_creations_required`, start fails closed `409 ACCOUNT_CREATION_CONSENT_REQUIRED`, option-off never blocks on creation) | F-BATCH-02, F-PORT-03 | ✅ done (DB check pending Docker) | `66f3f9f` |
+| 17 | Consented de-identified global preference aggregates (`global_preference_aggregates`, scalar dims only, k≥5 threshold, ±3pt capped blend, admin `GET /admin/preferences/global`) | F-MEM-03 tail | ✅ done (DB-verified) | `f336f2e` |
+| 18 | Admin user lookup + account-state support (`GET /admin/users?q=&status=`, `PATCH /admin/users/{id}` force-verify/status, metadata-only + audited; memory still break-glass-only) | F-ADM-04 | ✅ done (DB-verified) | `5a3a35b` |
+| 19 | Batch `auto_create_accounts` option wiring (preflight `account_creations_required`, start fails closed `409 ACCOUNT_CREATION_CONSENT_REQUIRED`, option-off never blocks on creation) | F-BATCH-02, F-PORT-03 | ✅ done (DB-verified) | `66f3f9f` |
+| 21 | Run pending DB checks (roadmap, salary, interview, career plan, global prefs, admin users, batch autocreate, answer vectors) — all 8 checks + wrappers pass against migrated test DB (`phase5_004`) | verification | ✅ done | *(this slice)* |
 | 20 | Career frontend pages (`/app/career`: roadmap, salary insights, weekly plan, interview prep by job ID; nav + typed API client) | Phase 5 UI | ✅ done (web tests + build green) | `ed1aaef` |
 
 **How to resume:** pick the first ⬜ item whose blocker is clear; update this table (status + commit) in the same commit as the slice.
@@ -88,7 +89,7 @@ Last updated: 2026-12-30
 - #9 tail RLS deploy flip — ops sets `myjobportal_app` password + `DATABASE_URL_APP` (see `docs/RLS_CUTOVER.md`)
 
 **Buildable now (no external dependency), in suggested order:**
-- #21 Run pending DB checks once Docker/Postgres is up: `run_roadmap_check`, `run_salary_check`, `run_interview_check`, `run_career_plan_check`, `run_global_prefs_check`, `run_admin_users_check`, `run_batch_autocreate_check`, `run_answer_vectors_check`
+- #21 ✅ DONE (2026-12-30): all 8 pending DB checks pass (roadmap, salary, interview, career plan, global prefs, admin users, batch autocreate, answer vectors) + pytest wrappers (12 passed incl. admin/batch API tests) against migrated test DB at `phase5_004`
 - #22 Admin tails: F-AGT-03 admin run inspector, cache-hit/anomaly alerts, real cost metering (today $0/item), F-PORT-07 drift-alert routing + metrics UI
 - #23 Batch/apply tails: driver-level PDF upload wiring (lands with first reviewed adapter), live-view-driven new-account verification, multi-replica browser pool, per-adapter live caps (F-BATCH-05)
 - #24 F-PLAT-07 tails: production sampled audits + prompt kill switch
