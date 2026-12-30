@@ -141,6 +141,9 @@ def _detail_out(batch: Batch, *, preflight: PreflightOut | None = None) -> Batch
             estimated_cost_usd=float(stored.get("estimated_cost_usd", 0.0)),
             portals=[str(p) for p in stored.get("portals", [])],
             consents_required=[str(c) for c in stored.get("consents_required", [])],
+            account_creations_required=[
+                str(c) for c in stored.get("account_creations_required", [])
+            ],
             quota=PreflightQuotaOut.model_validate(stored["quota"])
             if isinstance(stored.get("quota"), dict)
             else None,
@@ -203,11 +206,24 @@ def _candidate(job: Job | None, match: Match | None, applied: set[str]) -> dict[
 
 
 async def _portal_preflight(
-    db: AsyncSession, user: User, jobs: list[Job]
-) -> tuple[list[str], list[str]]:
+    db: AsyncSession,
+    user: User,
+    jobs: list[Job],
+    *,
+    auto_create_accounts: bool = False,
+) -> tuple[list[str], list[str], list[str]]:
+    """Return (portals, consents_required, account_creations_required).
+
+    With ``auto_create_accounts=False`` (default) only portal_account +
+    auto_apply consents gate listed domains. With it on, adapters that
+    support ``create_account`` additionally require the account_creation
+    flag and ``auto_create_accounts`` consent — reported separately in
+    ``account_creations_required`` so the UI can prompt before start.
+    Adapters without the capability cannot create accounts regardless.
+    """
     domains = sorted({domain for job in jobs if (domain := normalize_domain(job.apply_url or ""))})
     if not domains:
-        return [], []
+        return [], [], []
     adapters = {
         str(adapter.domain): adapter
         for adapter in (
@@ -215,20 +231,25 @@ async def _portal_preflight(
         ).all()
     }
     consents_required: list[str] = []
+    creations_required: list[str] = []
+    creation_flag = (
+        await get_environment_flag(db, "account_creation") if auto_create_accounts else False
+    )
     for domain in domains:
         adapter = adapters.get(domain)
         if adapter is None or adapter.status != "active":
             continue
         portal_consent = await has_consent(db, str(user.id), "portal_account", str(adapter.id))
         apply_consent = await has_consent(db, str(user.id), "auto_apply", str(adapter.id))
-        # F-ADM-05: also check auto_create_accounts consent and account_creation flag
-        create_consent = await has_consent(
-            db, str(user.id), "auto_create_accounts", str(adapter.id)
-        )
-        create_enabled = await get_environment_flag(db, "account_creation")
-        if not (portal_consent and apply_consent and (create_consent or not create_enabled)):
+        if not (portal_consent and apply_consent):
             consents_required.append(domain)
-    return domains, consents_required
+        if auto_create_accounts and "create_account" in list(adapter.capabilities or []):
+            create_consent = await has_consent(
+                db, str(user.id), "auto_create_accounts", str(adapter.id)
+            )
+            if not creation_flag or not create_consent:
+                creations_required.append(domain)
+    return domains, consents_required, creations_required
 
 
 async def create_batch(db: AsyncSession, user: User, payload: BatchCreateRequest) -> BatchDetailOut:
@@ -271,7 +292,12 @@ async def create_batch(db: AsyncSession, user: User, payload: BatchCreateRequest
             for job in (await db.scalars(select(Job).where(Job.id.in_(accepted)))).all()
         }
         accepted_jobs = [jobs_by_id[job_id] for job_id in accepted if job_id in jobs_by_id]
-    portals, consents_required = await _portal_preflight(db, user, accepted_jobs)
+    portals, consents_required, creations_required = await _portal_preflight(
+        db,
+        user,
+        accepted_jobs,
+        auto_create_accounts=bool(payload.options.auto_create_accounts),
+    )
 
     quotas = await get_user_quotas(db, user)
     shortfalls = quota_shortfalls(quotas, accepted=len(accepted))
@@ -312,6 +338,7 @@ async def create_batch(db: AsyncSession, user: User, payload: BatchCreateRequest
         "estimated_cost_usd": preflight_data["estimated_cost_usd"],
         "portals": portals,
         "consents_required": consents_required,
+        "account_creations_required": creations_required,
         "quota": quota_readout.model_dump(),
     }
 
@@ -352,6 +379,7 @@ async def create_batch(db: AsyncSession, user: User, payload: BatchCreateRequest
         estimated_cost_usd=float(preflight_data["estimated_cost_usd"]),
         portals=portals,
         consents_required=consents_required,
+        account_creations_required=creations_required,
         quota=quota_readout,
     )
     return _detail_out(created, preflight=preflight)
@@ -475,12 +503,18 @@ async def start_batch(db: AsyncSession, user: User, batch_id: str) -> BatchDetai
     status = _status_value(batch.status)
     if status in ("completed", "cancelled", "failed", "running"):
         raise ApiError(409, "INVALID_STATE", f"Cannot start a {status} batch.")
-    options = batch.options or {}
+    raw_options: Any = batch.options or {}
     # Normalize options to dict if it's a Pydantic model
-    if hasattr(options, "model_dump"):
-        options = options.model_dump()
-    elif hasattr(options, "dict"):
-        options = options.dict()
+    if hasattr(raw_options, "model_dump"):
+        dumped_options = raw_options.model_dump()
+        options: dict[str, Any] = dumped_options if isinstance(dumped_options, dict) else {}
+    elif hasattr(raw_options, "dict"):
+        dumped_options = raw_options.dict()
+        options = dumped_options if isinstance(dumped_options, dict) else {}
+    elif isinstance(raw_options, dict):
+        options = raw_options
+    else:
+        options = {}
     max_cost = options.get("max_cost_usd")
     budget_ceiling = options.get("budget_ceiling")
     estimated = float(batch.estimated_cost_usd or 0.0)
@@ -492,6 +526,20 @@ async def start_batch(db: AsyncSession, user: User, batch_id: str) -> BatchDetai
             "BATCH_BUDGET_CEILING_EXCEEDED",
             "Estimated cost exceeds batch budget ceiling.",
         )
+
+    # Account-creation guard: re-check the snapshot requirement at start so
+    # consent/flag revocations after creation still fail closed.
+    if options.get("auto_create_accounts"):
+        raw_preflight = (batch.selection or {}).get("preflight")
+        stored_preflight: dict[str, Any] = raw_preflight if isinstance(raw_preflight, dict) else {}
+        creations_required = stored_preflight.get("account_creations_required") or []
+        if creations_required:
+            raise ApiError(
+                409,
+                "ACCOUNT_CREATION_CONSENT_REQUIRED",
+                "Account creation is required for some portals but consent/flag is missing.",
+                details={"account_creations_required": [str(d) for d in creations_required]},
+            )
 
     batch.status = BatchStatus.running
     if batch.started_at is None:

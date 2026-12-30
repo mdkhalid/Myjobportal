@@ -47,6 +47,7 @@ class PreflightOut(BaseModel):
     estimated_cost_usd: float
     portals: list[str] = Field(default_factory=list)
     consents_required: list[str] = Field(default_factory=list)
+    account_creations_required: list[str] = Field(default_factory=list)
     quota: PreflightQuotaOut | None = None
 
 

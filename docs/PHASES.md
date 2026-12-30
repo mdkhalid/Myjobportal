@@ -73,5 +73,6 @@ Last updated: 2026-12-30
 | 16 | Cleanup pre-existing lint/type debt: ruff 7→0, mypy 23→0 across 147 files (dup `BatchOptions` fields, missing `TaskStatus.cancelled` + migration `phase5_003`, usage breakdown typing, `creation_flag.enabled` bug, consent shadowing, None counts, retention `rowcount` casts) | maintenance | ✅ done | `83a3a7c` |
 | 17 | Consented de-identified global preference aggregates (`global_preference_aggregates`, scalar dims only, k≥5 threshold, ±3pt capped blend, admin `GET /admin/preferences/global`) | F-MEM-03 tail | ✅ done (DB check pending Docker) | `f336f2e` |
 | 18 | Admin user lookup + account-state support (`GET /admin/users?q=&status=`, `PATCH /admin/users/{id}` force-verify/status, metadata-only + audited; memory still break-glass-only) | F-ADM-04 | ✅ done (DB check pending Docker) | `5a3a35b` |
+| 19 | Batch `auto_create_accounts` option wiring (preflight `account_creations_required`, start fails closed `409 ACCOUNT_CREATION_CONSENT_REQUIRED`, option-off never blocks on creation) | F-BATCH-02, F-PORT-03 | ✅ done (DB check pending Docker) | *(this slice)* |
 
 **How to resume:** pick the first ⬜ item whose blocker is clear; update this table (status + commit) in the same commit as the slice.
